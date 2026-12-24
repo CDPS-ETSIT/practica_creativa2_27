@@ -64,30 +64,26 @@ case "$SCENARIO" in
     ;;
 
   E3)
-    echo "[E3-T1] Comprobación de ResourceQuota, LimitRange y resources.limits en ${NAMESPACE}"
-    kubectl get resourcequota,limitrange -n "$NAMESPACE"
-    kubectl get pod -n "$NAMESPACE" -l app=wagtail -o jsonpath='{range .items[*]}{.metadata.name}{" -> limits="}{.spec.containers[0].resources.limits}{"\n"}{end}'
-
-    echo "[E3-T2] Comprobación de NetworkPolicy sobre postgres:5432 (bloqueo a Pod no autorizado)"
-    if kubectl run intruder-check -n default --rm -i --restart=Never --image=busybox:1.36 -- \
-         nc -z -w 2 "postgres.${NAMESPACE}.svc.cluster.local" 5432 2>/dev/null; then
-      record_result "E3 NetworkPolicy bloquea acceso intruso a postgres:5432" "FAIL"
-    else
-      record_result "E3 NetworkPolicy bloquea acceso intruso a postgres:5432" "PASS"
-    fi
-
-    echo "[E3-T4] Comprobación de métricas Prometheus en ${SERVICE_URL}/metrics"
+    echo "[E3-T1] Comprobación de métricas Prometheus en ${SERVICE_URL}/metrics"
     METRICS="$(curl -s --max-time 3 "${SERVICE_URL}/metrics" || true)"
     if echo "$METRICS" | grep -q "cdps_db_up"; then
       record_result "E3 endpoint /metrics operativo para Prometheus" "PASS"
     else
       record_result "E3 endpoint /metrics operativo para Prometheus" "FAIL"
     fi
+
+    echo "[E3-T2] Comprobación de Deployments de Prometheus y Grafana en ${NAMESPACE}"
+    PROM_READY="$(kubectl get deployment prometheus -n "$NAMESPACE" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 0)"
+    GRAF_READY="$(kubectl get deployment grafana -n "$NAMESPACE" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 0)"
+    if [[ "${PROM_READY:-0}" -ge 1 && "${GRAF_READY:-0}" -ge 1 ]]; then
+      record_result "E3 Prometheus y Grafana Ready en ${NAMESPACE}" "PASS"
+    else
+      record_result "E3 Prometheus (${PROM_READY:-0}) y Grafana (${GRAF_READY:-0}) Ready" "FAIL"
+    fi
     ;;
 
   E4)
-    echo "[E4-T1] Comprobación de timeout TTFT <= T_max y contención cgroup de memoria"
-    kubectl top pod -n "$LLM_NS" || echo "  (metrics-server no disponible; verificar en Prometheus/Grafana)"
+    echo "[E4-T1] Comprobación de timeout TTFT <= T_max (Timeout_Graceful)"
     STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SERVICE_URL}/v1/chat/completions" || echo "000")"
     echo "  HTTP status bajo carga adversarial: ${STATUS}"
     ;;

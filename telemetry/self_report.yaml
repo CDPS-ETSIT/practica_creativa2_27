@@ -1,7 +1,7 @@
 team_id: GXX
 team_hash: "0000"
 axis_a_e2_ingress: Envoy-Gateway # Traefik | HAProxy | Envoy-Gateway
-axis_b_e3_primary_chaos: network_latency # network_latency | network_policy_isolation | resource_saturation
+axis_b_e3_primary_chaos: load_and_pod_eviction # load_and_pod_eviction | db_outage_observability | rolling_update_under_load
 optional_e4_completed: false
 phases:
   - phase: E1_Containers
@@ -25,7 +25,7 @@ phases:
     chaos_faults_survived: 0
     hours_reported: 0.0
   - phase: E3_K8s_Resilience
-    stack_target: Kind_K8s_Limits_NetPol_Prometheus_Grafana
+    stack_target: Kind_K8s_Prometheus_Grafana_Chaos
     spec_revisions: 0
     prompt_iterations: 0
     build_failures: 0

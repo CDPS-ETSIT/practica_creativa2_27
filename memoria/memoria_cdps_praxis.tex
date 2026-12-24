@@ -88,7 +88,7 @@ Resumen tabular de los invariantes definidos para cada etapa consecutiva:
 \midrule
 \texttt{E1\_Containers} & Validación de entrada y fallo explícito (\texttt{exit 1}) & Parada abrupta y config inválida \\
 \texttt{E2\_K8s\_Core} & $\text{Availability}(t) = 200\text{ OK}$ con $n_{\text{healthy}} \ge 1$ & Eliminación abrupta de Pod \\
-\texttt{E3\_K8s\_Resilience} & Contención \textit{cgroup} (\texttt{limits}) y \texttt{NetworkPolicy} BD & Saturación, corte BD o carga + Pod \\
+\texttt{E3\_K8s\_Resilience} & Observabilidad en vivo (\texttt{/metrics} + Grafana) y recuperación & Carga + Pod, caída BD o \textit{rolling update} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -118,11 +118,11 @@ Resumen tabular de los invariantes definidos para cada etapa consecutiva:
     \item Capturas y logs: escalado de réplicas y prueba de caos (\texttt{kubectl delete pod --wait=false}) bajo sondeo continuo.
 \end{itemize}
 
-\subsection{Escenario 3: Límites de recursos, aislamiento de BD y observabilidad (\texttt{E3\_K8s\_Resilience})}
+\subsection{Escenario 3: Observabilidad (Prometheus + Grafana) y resiliencia bajo carga/caos (\texttt{E3\_K8s\_Resilience})}
 \begin{itemize}
-    \item Endurecimiento sobre el despliegue de \texttt{E2}: \texttt{resources.requests/limits}, \texttt{LimitRange}, \texttt{ResourceQuota} y \texttt{NetworkPolicy} (\textit{Default-Deny} + \texttt{allow-wagtail-to-postgres}) sobre PostgreSQL.
-    \item Observabilidad en tiempo real con Prometheus y Grafana raspando \texttt{/metrics}.
-    \item Capturas y logs: verificación de cuotas y \texttt{NetworkPolicy}, prueba de caos del Eje B y gráficas de Grafana mostrando fallo y recuperación automática.
+    \item Observabilidad en tiempo real sobre el despliegue de \texttt{E2} con Prometheus (\texttt{ConfigMap} de raspado sobre \texttt{/metrics}) y Grafana (\textit{datasource} y dashboard propio).
+    \item Automatización declarativa con \texttt{auto-e3.py} y \texttt{lib\_e3.py}.
+    \item Capturas y logs: verificación de \texttt{/metrics} y PromQL, prueba de caos del Eje B y gráficas de Grafana mostrando fallo y recuperación automática.
 \end{itemize}
 
 \section{Auditoría del uso de IA (\texttt{PROMPT\_JOURNAL.md})}

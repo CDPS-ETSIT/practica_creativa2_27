@@ -11,8 +11,8 @@
 - **Privilegios requeridos:** usuario estándar con `kubeconfig` válido (`sudo` prohibido en CLI).
 - **Límites operativos (ejemplo — adaptar a vuestro escenario):**
   - Rango válido de réplicas (`E2`): `n ∈ [replicas_min, replicas_max]` (fuera de rango ⇒ `exit 1`).
-  - Cotas de recursos y aislamiento de BD (`E3`): `resources.requests/limits` en Wagtail y PostgreSQL, `ResourceQuota`/`LimitRange` en `cdps-g<NUM>-core`, `NetworkPolicy` `allow-wagtail-to-postgres` sobre TCP `5432` y métricas en `/metrics` para Prometheus/Grafana.
-  - Timeout aguas arriba + cgroup (`E4`, opcional): `TTFT <= T_max` (`4.0–6.0 s`), `resources.limits.memory = <valor>`, `resources.limits.cpu = <valor>`.
+  - Observabilidad (`E3`): `/metrics` de Wagtail raspado por Prometheus cada `5s`/`10s`/`15s` en `cdps-g<NUM>-core` y visualizado en Grafana (`cdps_db_up`, `cdps_db_latency_ms`, `cdps_http_requests_total`).
+  - Timeout aguas arriba (`E4`, opcional): `TTFT <= T_max` (`4.0–6.0 s`) → `Timeout_Graceful` sin afectar a Wagtail.
 
 ## 2. Estados discretos y transiciones
 
@@ -32,23 +32,22 @@ Escribir al menos un invariante principal y un invariante de seguridad/degradaci
   ```text
   Availability(t) = 200 OK  ∀t ∈ [eviction, recovery]  sujeto a n_healthy >= 1
   ```
-- **Invariante 2 (Contención de recursos y aislamiento de BD en `E3`):**
+- **Invariante 2 (Observabilidad y resiliencia en `E3`):**
   ```text
-  CPU_pod(t) <= Limit_cpu  ∧  Mem_pod(t) <= Limit_mem  ∀t
-  ∧  Ingress(postgres:5432) permitido ⇔ pod_label == app:wagtail ∧ namespace == cdps-gXX-core
+  Prometheus(wagtail:8000/metrics) == UP  ∧  (Fallo Eje B ⇒ reflejo en Grafana + recuperación automática sin reiniciar Wagtail)
   ```
-- **Invariante 3 (Observabilidad en `E3` / contención LLM en `E4`):**
+- **Invariante 3 (Degradación controlada en `E4`, opcional):**
   ```text
-  Todo fallo inyectado (carga, corte de NetworkPolicy a BD o caída de Pod) se refleja en /metrics + Prometheus/Grafana y se recupera sin reiniciar Pods.
+  TTFT > T_max  ⇒  UI_State == Timeout_Graceful  ∧  Wagtail(/cdps-status) == 200 OK
   ```
 
 ## 4. Análisis de modos de fallo (`[FALSIFIED_BY]` / `[TENSION]`)
 
 | Dependencia / Recurso | Escenario de fallo | Qué podría romper el invariante | Mitigación declarativa exigida | Señal de telemetría |
 | :--- | :--- | :--- | :--- | :--- |
-| Pod Wagtail (`E2`) | `kubectl delete pod` abrupto | Peticiones enrutadas a Pod muerto (`502/503`). | `readinessProbe` + `preStop` + poda de `EndpointSlice`. | Tasa HTTP 5xx, latencia p95 en Grafana. |
-| Recursos / Red a BD (`E3`) | Carga sostenida o corte de `NetworkPolicy` a `postgres:5432` | Vecino ruidoso (OOM del nodo) o acceso indebido a BD. | `resources.limits`, `ResourceQuota`/`LimitRange`, `NetworkPolicy` *Default-Deny* + `allow-wagtail-to-postgres`. | CPU/RAM vs. límite en Grafana, `cdps_db_up`, `/cdps-status` `503`. |
-| Motor LLM (`E4` opc.) | Prompt largo / concurrencia | OOM del nodo o bloqueo indefinido. | `resources.limits` + `NetworkPolicy` + `TTFT <= T_max` (`Timeout_Graceful`). | `kubectl top pod`, uso RAM *cgroup*. |
+| Pod Wagtail (`E2`) | `kubectl delete pod` abrupto | Peticiones enrutadas a Pod muerto (`502/503`). | `readinessProbe` + `preStop` + poda de `EndpointSlice`. | Tasa HTTP 5xx, latencia en Grafana. |
+| Carga / BD / Update (`E3`) | Carga + caída de Pod, parada de PostgreSQL o *rolling update* | Pérdida de visibilidad o reinicios en cascada de Wagtail. | Separar `livenessProbe` (`/cdps-live`) de `readinessProbe` + `rollingUpdate` + Prometheus/Grafana sobre `/metrics`. | `cdps_db_up`, `cdps_db_latency_ms`, `rate(cdps_http_requests_total[1m])`. |
+| Motor LLM (`E4` opc.) | Prompt largo / latencia alta | Bloqueo indefinido del portal editorial. | `readinessProbe` + `TTFT <= T_max` (`Timeout_Graceful`). | Código HTTP degradado, cabecera `X-CDPS-LLM-Team`. |
 
 ## 5. Revisión del diseño previo (Paso 0)
 

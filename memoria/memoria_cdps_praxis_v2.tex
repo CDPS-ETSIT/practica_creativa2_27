@@ -86,7 +86,7 @@ Aunque durante el desarrollo de la práctica \textbf{permitimos utilizar GitHub 
   \item \textbf{Código en Python} (scripts CLI, librerías de orquestación, vistas/middleware web \texttt{/cdps-status}, \texttt{/metrics} y validación de configuración).
   \item \textbf{Ficheros de Docker (\texttt{Dockerfile})} (imágenes base fijadas, capas reproducibles, usuarios no-root, estáticos y arranque correcto como PID 1).
   \item \textbf{Ficheros de Docker Compose (\texttt{compose.yaml})} (servicios, redes aisladas, volúmenes persistentes, \texttt{healthcheck}, \texttt{depends\_on} y políticas de reinicio).
-  \item \textbf{Manifiestos YAML de Kubernetes} (\texttt{Deployment}, \texttt{StatefulSet}, \texttt{PVC}, \texttt{ConfigMap}, \texttt{Secret}, \texttt{Service}, \texttt{Ingress}, sondas \texttt{readiness}/\texttt{liveness}, \texttt{preStop}, límites de recursos y \texttt{NetworkPolicy}).
+  \item \textbf{Manifiestos YAML de Kubernetes} (\texttt{Deployment}, \texttt{StatefulSet}, \texttt{PVC}, \texttt{ConfigMap}, \texttt{Secret}, \texttt{Service}, \texttt{Ingress}, sondas \texttt{readiness}/\texttt{liveness}, \texttt{preStop} y configuración de Prometheus/Grafana).
 \end{itemize}
 No aceptéis ningún fichero generado por la IA sin leerlo línea por línea y comprobar que sabríais explicarlo y escribirlo vosotros mismos en un examen sin ayuda.
 
@@ -119,8 +119,8 @@ La práctica se desarrolla de forma \textbf{consecutiva} sobre una evolución co
 \begin{enumerate}
   \item \textbf{Fase 1 — \texttt{E1\_Containers} (Contenedores puros, sin Kubernetes):} despliegue reproducible y configurable de \textbf{Wagtail (Python/Django) + Gunicorn + WhiteNoise + PostgreSQL 16} en contenedores, con configuración externalizada, \emph{endpoint} \texttt{/cdps-status} (\texttt{SELECT 1}), cabecera \texttt{X-CDPS-Team}, CLI de ciclo de vida (\texttt{define/start/stop/undefine}) que aborte con código \texttt{1} ante parámetros inválidos, y pruebas básicas de caída y recuperación.
   \item \textbf{Fase 2 — \texttt{E2\_K8s\_Core} (Migración declarativa a Kubernetes):} paso del servicio a Kubernetes mediante \texttt{Deployment}, \texttt{ConfigMap}/\texttt{Secret}, \texttt{Service} y sondas de salud (\texttt{readinessProbe} y \texttt{livenessProbe}), verificando continuidad ante la eliminación abrupta de Pods (\texttt{kubectl delete pod}).
-  \item \textbf{Fase 3 — \texttt{E3\_K8s\_Resilience} (Límites de recursos, aislamiento de BD y observabilidad):} endurecimiento del mismo despliegue Wagtail + PostgreSQL de \texttt{E2} con \texttt{resources.requests/limits}, \texttt{LimitRange}, \texttt{ResourceQuota}, \texttt{NetworkPolicy} sobre PostgreSQL (\texttt{5432}) y monitorización en vivo con Prometheus y Grafana (\texttt{/metrics}).
-  \item \textbf{Fase 4 (Opcional) — \texttt{E4\_K8s\_LLM\_Optional} (Despliegue de un LLM en Kubernetes):} ampliación voluntaria consistente en desplegar un motor de inferencia LLM autohospedado dentro del clúster con límites duros de recursos, aislamiento de red y \emph{timeout} controlado en el cliente.
+  \item \textbf{Fase 3 — \texttt{E3\_K8s\_Resilience} (Observabilidad con Prometheus + Grafana y resiliencia bajo carga/caos):} monitorización en tiempo real del despliegue Wagtail + PostgreSQL de \texttt{E2} (\texttt{/metrics}, Prometheus, Grafana y consultas PromQL) y verificación empírica de resiliencia bajo carga, caída de BD o \textit{rolling update}.
+  \item \textbf{Fase 4 (Opcional) — \texttt{E4\_K8s\_LLM\_Optional} (Despliegue de un LLM en Kubernetes):} ampliación voluntaria consistente en desplegar un motor de inferencia LLM autohospedado dentro del clúster conectado a Wagtail con sondas y \emph{timeout} controlado (\texttt{Timeout\_Graceful}).
 \end{enumerate}
 
 \subsection*{Entregables y defensa oral}
@@ -137,7 +137,7 @@ La evaluación se cierra con una \textbf{defensa oral} (15--20 minutos por equip
 \section{Resumen ejecutivo y arquitectura global}
 \label{sec:resumen}
 \begin{itemize}
-    \item \textbf{Propósito del sistema:} descripción breve del servicio web/API base y de cómo evoluciona de forma consecutiva desde contenedores puros (\texttt{E1}) hasta un despliegue Kubernetes replicado (\texttt{E2}) y endurecido con cuotas, aislamiento de BD y observabilidad (\texttt{E3}).
+    \item \textbf{Propósito del sistema:} descripción breve del servicio web/API base y de cómo evoluciona de forma consecutiva desde contenedores puros (\texttt{E1}) hasta un despliegue Kubernetes replicado (\texttt{E2}) y monitorizado en tiempo real con Prometheus y Grafana bajo carga y fallos (\texttt{E3}).
     \item \textbf{Principio Etxebarri:} resumen de cómo el equipo garantizó que cada invariante se demostró en papel antes de solicitar código a un LLM.
     \item \textbf{Resumen de resultados:} grado de cumplimiento de los invariantes, supervivencia ante inyección de caos y principales aprendizajes.
 \end{itemize}
@@ -158,18 +158,16 @@ CMS / Servidor web & Wagtail + Gunicorn + WhiteNoise & \texttt{E1--E3} & Aplicac
 Base de datos & PostgreSQL 16 (\texttt{postgres:16-alpine}) & \texttt{E1--E3} & Persistencia en volumen nombrado (\texttt{E1}) y \texttt{PVC} (\texttt{E2--E3}) \\
 Orquestación K8s & Kind / k3s / GKE & \texttt{E2--E4} & Plano de control declarativo y reconciliación \\
 Balanceo L4/L7 & Traefik / HAProxy / Envoy-Gateway & \texttt{E2, E3} & Reparto \textit{round-robin} (Eje A) y poda de \texttt{EndpointSlice} \\
-Cuotas / Límites & \texttt{limits}, \texttt{LimitRange}, \texttt{ResourceQuota} & \texttt{E3, E4} & Contención de CPU/RAM (\textit{cgroups}) y presupuesto del \textit{namespace} \\
-Aislamiento de red & \texttt{NetworkPolicy} & \texttt{E3, E4} & Política \textit{Default-Deny} + \texttt{allow-wagtail-to-postgres} (\texttt{5432}) \\
-Observabilidad & Prometheus + Grafana & \texttt{E3, E4} & Recolección de \texttt{/metrics}, \texttt{cdps\_db\_up}, tasa HTTP y CPU/RAM \\
-Inferencia LLM & Ollama / \texttt{llama.cpp} / vLLM & \texttt{E4} (opc.) & API \texttt{/v1/chat/completions} acotada por \textit{cgroup} \\
+Observabilidad & Prometheus + Grafana & \texttt{E3, E4} & Recolección de \texttt{/metrics}, \texttt{cdps\_db\_up}, tasa HTTP y latencia BD \\
+Inferencia LLM & Ollama / \texttt{llama.cpp} / vLLM & \texttt{E4} (opc.) & API \texttt{/v1/chat/completions} con \textit{timeout} \texttt{TTFT <= T\_max} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \textbf{Mejoras opcionales en \texttt{E3} (si aplica al equipo):}
 \begin{itemize}
-    \item \textbf{Autoescalado y disponibilidad:} \texttt{HorizontalPodAutoscaler} (\texttt{HPA}) con \texttt{metrics-server} y \texttt{PodDisruptionBudget} (\texttt{PDB}).
     \item \textbf{Observabilidad ampliada:} reglas de alerta en Prometheus/\texttt{Alertmanager} o \texttt{postgres\_exporter} para métricas internas de PostgreSQL.
+    \item \textbf{Ampliaciones avanzadas de producción:} autoescalado \texttt{HPA}, \texttt{PodDisruptionBudget}, límites de recursos (\texttt{requests}/\texttt{limits}) o \texttt{NetworkPolicy}.
 \end{itemize}
 
 \section{Especificaciones e invariantes (\texttt{spec.md})}
@@ -187,8 +185,8 @@ Documentación del estado inicial de la especificación congelada en Git antes d
 \midrule
 \texttt{E1\_Containers} & Validación estricta (\texttt{exit 1} ante error) & Parada abrupta y config inválida \\
 \texttt{E2\_K8s\_Core} & $\text{Availability}(t) = 200\text{ OK}$ con $n_{\text{healthy}} \ge 1$ & \texttt{kubectl delete pod --wait=false} \\
-\texttt{E3\_K8s\_Resilience} & $\text{CPU/Mem} \le \text{Limit}$ y \texttt{postgres:5432} solo desde \texttt{wagtail} & Saturación, corte \texttt{NetPol} o carga + Pod \\
-\texttt{E4\_K8s\_LLM\_Optional} & $\text{Mem}_{\text{LLM}}(t) \le \text{Limit}_{\text{cgroup}}$ y $T_{\text{inf}} > 5\,\text{s} \Rightarrow \text{Timeout\_Graceful}$ & Contexto largo / concurrencia extrema \\
+\texttt{E3\_K8s\_Resilience} & \texttt{/metrics} raspado por Prometheus y reflejo en Grafana ante fallos & Carga + Pod, caída BD o \textit{rolling update} \\
+\texttt{E4\_K8s\_LLM\_Optional} & $T_{\text{TTFT}} > T_{\max} \Rightarrow \text{Timeout\_Graceful}$ y Wagtail \texttt{200 OK} & Contexto largo / retraso inyectado \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -258,44 +256,43 @@ En esta etapa migraremos exactamente vuestra aplicación de \texttt{E1} (Wagtail
 \end{enumerate}
 
 \paragraph{Puente hacia el Escenario 3:}
-Explicad qué sigue abierto tras \texttt{E2}: todavía no hay límites duros de CPU/RAM ni cuotas de \textit{namespace}, cualquier Pod del clúster puede conectarse libremente a PostgreSQL (\texttt{5432}) y se opera «a ciegas» sin métricas ni gráficas en tiempo real.
+Explicad qué sigue abierto tras \texttt{E2}: aunque el portal ya es replicable y tolera la pérdida de un Pod, seguimos operando «a ciegas» sin métricas históricas ni paneles en tiempo real para diagnosticar tasa de tráfico, errores \texttt{5xx}, caídas de PostgreSQL o el comportamiento durante actualizaciones bajo carga.
 
 \paragraph{Mejoras opcionales incorporadas en \texttt{E2} (si aplica):}
-Documentad aquí cualquier mejora añadida (empaquetado como \textbf{Helm Chart} propio con \texttt{upgrade}/\texttt{rollback}, autoescalado \texttt{HPA} + \texttt{PodDisruptionBudget}, almacenamiento compartido \texttt{MinIO}/\texttt{RWX} para medios o despliegue real en GKE).
+Documentad aquí cualquier mejora añadida (empaquetado como \textbf{Helm Chart} propio con \texttt{upgrade}/\texttt{rollback}, almacenamiento compartido \texttt{MinIO}/\texttt{RWX} para medios o despliegue real en GKE).
 
-\subsection[Escenario 3: Límites, aislamiento BD y observabilidad (\texttt{E3\_K8s\_Resilience})]{Escenario 3: Límites de recursos, aislamiento de PostgreSQL y observabilidad (\texttt{E3\_K8s\_Resilience})}
+\subsection[Escenario 3: Observabilidad y resiliencia (\texttt{E3\_K8s\_Resilience})]{Escenario 3: Observabilidad (Prometheus + Grafana) y resiliencia bajo carga/caos (\texttt{E3\_K8s\_Resilience})}
 
 \paragraph{¿Qué problema resolvemos aquí y por qué importa?}
-Sin cambiar de aplicación ni entrar en microservicios, esta etapa endurece directamente vuestro despliegue \textbf{Wagtail + PostgreSQL} de \texttt{E2} en \texttt{cdps-g<NUM>-core} para producción real: acotamos CPU y memoria para evitar el problema del «vecino ruidoso», cerramos el acceso de red a PostgreSQL (\textit{Zero-Trust}) y desplegamos \textbf{Prometheus + Grafana} para ver en directo tráfico, salud de BD y consumo de recursos ante carga y fallos.
+Sin cambiar de aplicación ni entrar en microservicios, esta etapa dota de \textbf{observabilidad en tiempo real} a vuestro despliegue \textbf{Wagtail + PostgreSQL} de \texttt{E2} en \texttt{cdps-g<NUM>-core}: desplegamos \textbf{Prometheus + Grafana} para ver en directo tasa de peticiones, códigos HTTP, latencia y disponibilidad de PostgreSQL mientras sometemos el clúster a carga y fallos reales.
 
 \paragraph{Qué debéis explicar de vuestra solución:}
 \begin{itemize}
-    \item \textbf{Límites de recursos y cuotas (\textit{cgroups}):} cómo aplicasteis \texttt{resources.requests/limits} de \texttt{team\_GXX\_params.yaml} en Wagtail y PostgreSQL más \texttt{LimitRange} y \texttt{ResourceQuota} en \texttt{cdps-g<NUM>-core}, automatizados con \texttt{auto-e3.py} y \texttt{lib\_e3.py}.
-    \item \textbf{Aislamiento de PostgreSQL (\texttt{NetworkPolicy}):} política \texttt{default-deny-postgres-ingress} más \texttt{allow-wagtail-to-postgres} permitiendo TCP \texttt{5432} únicamente desde Pods \texttt{app: wagtail} en \texttt{cdps-g<NUM>-core} (indicando la versión de \texttt{Kind}/CNI utilizada).
-    \item \textbf{Observabilidad con Prometheus y Grafana:} recolección del \emph{endpoint} \texttt{/metrics} de Wagtail (\texttt{cdps\_db\_up}, \texttt{cdps\_db\_latency\_ms}, \texttt{cdps\_http\_requests\_total}) cada \texttt{prometheus\_scrape\_interval} y diseño del panel de Grafana con métricas de servicio y de recursos.
+    \item \textbf{Exposición de métricas (\texttt{/metrics}):} cómo expone Wagtail las series \texttt{cdps\_db\_up}, \texttt{cdps\_db\_latency\_ms}, \texttt{cdps\_http\_requests\_total} y \texttt{cdps\_status\_checks\_total} en formato Prometheus.
+    \item \textbf{Despliegue declarativo de Prometheus y Grafana:} configuración del \texttt{ConfigMap} de Prometheus con el \texttt{prometheus\_scrape\_interval} asignado en vuestra ficha (\texttt{5s}/\texttt{10s}/\texttt{15s}), aprovisionamiento del \textit{datasource} y panel en Grafana, automatizado con \texttt{auto-e3.py} y \texttt{lib\_e3.py}.
+    \item \textbf{Consultas PromQL y diagnóstico:} consultas empleadas (\texttt{telemetry/prometheus\_queries.txt}) para correlacionar en vivo carga, errores \texttt{5xx} y caídas o recuperaciones.
 \end{itemize}
 
-\paragraph{Pruebas ejecutadas y capturas a comentar (\texttt{captures/e3/}, 4 capturas):}
+\paragraph{Pruebas ejecutadas y capturas a comentar (\texttt{captures/e3/}, 3--4 capturas):}
 \begin{enumerate}
-    \item \textbf{Cuotas y límites (\texttt{E3-T1}):} \texttt{kubectl describe resourcequota,limitrange} y verificación de \texttt{resources.limits} aplicados en Wagtail y PostgreSQL.
-    \item \textbf{Aislamiento \textit{Zero-Trust} de PostgreSQL (\texttt{E3-T2}):} acceso permitido desde Wagtail (\texttt{200}) y \textbf{bloqueado} hacia \texttt{postgres:5432} desde un Pod sin etiqueta \texttt{app: wagtail} y desde \texttt{default}.
-    \item \textbf{Prueba de caos asignada en el Eje B y recuperación (\texttt{E3-T3}):} ejecutar vuestro vector (\texttt{resource\_saturation}, \texttt{db\_network\_isolation} o \texttt{load\_and\_pod\_eviction}), verificando contención y recuperación automática \textbf{sin reiniciar ningún Pod}.
-    \item \textbf{Observabilidad en vivo (\texttt{E3-T4}):} capturas de paneles de Grafana, salida de \texttt{/metrics} y consultas PromQL donde se vea claramente el instante del fallo y la recuperación.
+    \item \textbf{Métricas y objetivo UP en Prometheus (\texttt{E3-T1}):} salida de \texttt{/metrics}, vista \emph{Targets} (\texttt{UP}) y consulta PromQL \texttt{cdps\_db\_up}.
+    \item \textbf{Prueba de caos asignada en el Eje B y recuperación (\texttt{E3-T2}):} ejecutar vuestro vector (\texttt{load\_and\_pod\_eviction}, \texttt{db\_outage\_observability} o \texttt{rolling\_update\_under\_load}), verificando recuperación automática y \texttt{0} errores \texttt{502/503} (o \texttt{0} reinicios de Wagtail si cae PostgreSQL).
+    \item \textbf{Dashboard en vivo en Grafana (\texttt{E3-T3}):} capturas de los paneles de Grafana mostrando con claridad el instante del fallo/carga y la vuelta a la normalidad.
 \end{enumerate}
 
 \paragraph{Mejoras opcionales incorporadas en \texttt{E3} (si aplica):}
-Describid aquí cualquier ampliación realizada (autoescalado \texttt{HPA} con \texttt{metrics-server}, reglas de alerta en Prometheus/\texttt{Alertmanager}, \texttt{postgres\_exporter} o \texttt{PodDisruptionBudget}).
+Describid aquí cualquier ampliación realizada (reglas de alerta en Prometheus/\texttt{Alertmanager}, \texttt{postgres\_exporter}, autoescalado \texttt{HPA}, o ampliaciones avanzadas como \texttt{resources.limits} / \texttt{NetworkPolicy}).
 
 \subsection[Escenario 4 (Opcional): Asistente LLM para Wagtail (\texttt{E4\_K8s\_LLM\_Optional})]{Escenario 4 (Opcional): Asistente editorial con LLM autohospedado para Wagtail (\texttt{E4\_K8s\_LLM\_Optional})}
 
 \paragraph{¿Qué problema resolvemos aquí y por qué importa?}
-\emph{(Si vuestro equipo no aborda esta ampliación opcional, indicadlo en una única frase aquí y continuad en la Sección~\ref{sec:ia}).} Para los equipos que hayan completado \texttt{E1--E3} y quieran ir un paso más allá, esta fase culmina la evolución del portal \textbf{Wagtail} incorporándole un \textbf{asistente editorial de IA autohospedado} dentro del mismo clúster Kubernetes (capaz de resumir o proponer titulares para páginas del CMS sin enviar datos a APIs externas), aplicando contención estricta de memoria para que su consumo nunca tumbe el nodo donde corren Wagtail y PostgreSQL ni bloquee al usuario.
+\emph{(Si vuestro equipo no aborda esta ampliación opcional, indicadlo en una única frase aquí y continuad en la Sección~\ref{sec:ia}).} Para los equipos que hayan completado \texttt{E1--E3} y quieran ir un paso más allá, esta fase culmina la evolución del portal \textbf{Wagtail} incorporándole un \textbf{asistente editorial de IA autohospedado} dentro del mismo clúster Kubernetes (capaz de resumir o proponer titulares para páginas del CMS sin enviar datos a APIs externas), garantizando mediante \textit{timeouts} estrictos que la latencia del LLM nunca bloquee al portal.
 
 \paragraph{Qué debéis explicar y demostrar (\texttt{captures/e4/}, 2 capturas):}
 \begin{itemize}
-    \item \textbf{Motor y configuración:} modelo compacto elegido y motor desplegado (\texttt{Ollama}, \texttt{llama.cpp} server o \texttt{vLLM}) exponiendo \texttt{/v1/chat/completions}, protegido por \texttt{NetworkPolicy} y acotado con los \texttt{resources.limits} de vuestra ficha.
+    \item \textbf{Motor y configuración:} modelo compacto elegido y motor desplegado (\texttt{Ollama}, \texttt{llama.cpp} server o \texttt{vLLM}) en \texttt{cdps-g<NUM>-llm} exponiendo \texttt{/v1/chat/completions} con \texttt{readinessProbe} adecuada al tiempo de carga del modelo.
     \item \textbf{Gateway editorial conectado a Wagtail:} consumidor en \emph{streaming} bajo vuestro prefijo (\texttt{/llm-gxx}, incluyendo \texttt{/llm-gxx/summarize} conectado vía \texttt{WAGTAIL\_URL}) y cabecera \texttt{X-CDPS-LLM-Team}, con \emph{timeout} estricto $T_{\max}$ que devuelve \texttt{Timeout\_Graceful} ante cola o saturación sin bloquear el portal.
-    \item \textbf{Capturas comentadas:} (1) resumen/inferencia normal y prueba de bloqueo por \texttt{NetworkPolicy}; (2) carga adversarial de artículo largo junto a \texttt{kubectl top pod} / Grafana, \texttt{kubectl get nodes} y \texttt{/cdps-status} de Wagtail demostrando contención del \emph{cgroup}, CMS sano y nodo en estado \texttt{Ready}.
+    \item \textbf{Capturas comentadas:} (1) resumen/inferencia normal con cabecera \texttt{X-CDPS-LLM-Team}; (2) carga adversarial o retraso inyectado demostrando la respuesta degradada \texttt{Timeout\_Graceful} mientras \texttt{/cdps-status} de Wagtail sigue devolviendo \texttt{200 OK}.
     \item \textbf{Mejoras opcionales adicionales (si aplica):} botón directo dentro de la interfaz HTML de Wagtail contra \texttt{/llm-gxx/summarize} o comparativa de TTFT y \textit{tokens/s} entre dos cuantizaciones en Grafana.
 \end{itemize}
 

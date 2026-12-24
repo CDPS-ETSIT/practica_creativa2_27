@@ -8,13 +8,13 @@
 
 ## Objetivos
 
-Creación de un escenario completo de despliegue de una aplicación web real (**Wagtail + PostgreSQL 16**), escalable, endurecida y observable que integre los contenidos clave de **Centros de Datos y de Provisión de Servicios (CDPS — 2026–27)**. Para ello se utilizarán tecnologías estándar en la industria (**Docker**, **Docker Compose**, **Kubernetes**, **límites de recursos / *cgroups***, **políticas de red `NetworkPolicy`** y **observabilidad con Prometheus y Grafana**) bajo la metodología **PRAXIS** (*especificación e invariantes primero, auditoría de IA, verificación ante caos y defensa oral*).
+Creación de un escenario completo de despliegue de una aplicación web real (**Wagtail + PostgreSQL 16**), escalable, resiliente y observable que integre los contenidos clave de **Centros de Datos y de Provisión de Servicios (CDPS — 2026–27)**. Para ello se utilizarán tecnologías estándar en la industria (**Docker**, **Docker Compose**, **Kubernetes** y **observabilidad con Prometheus y Grafana**) bajo la metodología **PRAXIS** (*especificación e invariantes primero, auditoría de IA, verificación ante caos y defensa oral*).
 
 El trabajo se realiza en **equipos de máximo 3 personas** a lo largo de **tres bloques consecutivos obligatorios (`10,0` puntos)** y **un bloque opcional (`+1,0` punto / acceso a Matrícula)** sobre la misma aplicación:
 
 - **Bloque 1 (`E1_Containers`, 3,0 puntos):** Despliegue reproducible de Wagtail + PostgreSQL con **Docker y Docker Compose**.
 - **Bloque 2 (`E2_K8s_Core`, 4,0 puntos):** Migración del mismo portal a **Kubernetes** con escalado, sondas de salud y alta disponibilidad (`0` errores `502/503`).
-- **Bloque 3 (`E3_K8s_Resilience`, 3,0 puntos):** Endurecimiento en producción del mismo despliegue en Kubernetes (**límites/cuotas de recursos**, **aislamiento `NetworkPolicy` de PostgreSQL** y **observabilidad con Prometheus + Grafana**).
+- **Bloque 3 (`E3_K8s_Resilience`, 3,0 puntos):** **Observabilidad con Prometheus + Grafana** sobre el mismo despliegue en Kubernetes y verificación de resiliencia bajo carga y fallos en vivo.
 - **Bloque 4 Opcional (`E4_K8s_LLM_Optional`, +1,0 punto):** Despliegue de un **asistente editorial con LLM autohospedado** en Kubernetes conectado a Wagtail.
 
 ## Descripción
@@ -30,7 +30,7 @@ git clone https://github.com/CDPS-ETSIT/practica_creativa2_27.git cdps-praxis-te
 ### Reglas de trabajo, GitHub, ficha de equipo y uso de IA
 
 - **Uso obligatorio de GitHub desde el día 1:** todo el proyecto se desarrolla en un repositorio compartido (`cdps-praxis-team-GXX`) con *commits* individuales de cada integrante desde su cuenta personal y *tags* de cierre por bloque (`v1.0-e1`, `v2.0-e2`, `v3.0-e3`, y `v4.0-e4` si aplica). En la entrega y en la defensa oral se revisará el historial completo (*Commits* e *Insights → Contributors*).
-- **Ficha personalizada (`team_GXX_params.yaml`):** cada equipo descarga su ficha de Moodle y la guarda en la raíz del repositorio. En ella se fijan el identificador (`TEAM_ID`), huella (`TEAM_HASH`), rango de puertos (`APP_PORT`), rango de réplicas, *namespace* (`cdps-g<NUM>-core`), cuotas de CPU/RAM, intervalo de *scrape* de Prometheus, **Eje A** (capa de entrada en `E2`) y **Eje B** (vector de caos en `E3`).
+- **Ficha personalizada (`team_GXX_params.yaml`):** cada equipo descarga su ficha de Moodle y la guarda en la raíz del repositorio. En ella se fijan el identificador (`TEAM_ID`), huella (`TEAM_HASH`), rango de puertos (`APP_PORT`), rango de réplicas, *namespace* (`cdps-g<NUM>-core`), intervalo de *scrape* de Prometheus, **Eje A** (capa de entrada en `E2`) y **Eje B** (vector de caos observado en `E3`).
 - **Paso 0 obligatorio (diseño previo SIN IA):** antes de crear ficheros en `src/` o pedir código a la IA, el equipo completa `spec.md` y `decisions.adr` y realiza el primer *commit* en `main`:
   ```bash
   git add team_GXX_params.yaml spec.md decisions.adr .gitignore README.md
@@ -96,16 +96,15 @@ Requisitos principales:
 
 ---
 
-## 3. Endurecimiento en producción: límites de recursos, aislamiento de PostgreSQL y observabilidad (3,0 puntos)
+## 3. Observabilidad con Prometheus + Grafana y resiliencia bajo carga/caos (3,0 puntos)
 
-Sin cambiar de aplicación ni introducir microservicios, este bloque endurece directamente el despliegue **Wagtail + PostgreSQL** del Bloque 2 dentro de `cdps-g<NUM>-core`:
+Sin cambiar de aplicación ni introducir microservicios, este bloque añade **observabilidad en tiempo real** y pruebas de resiliencia sobre el mismo despliegue **Wagtail + PostgreSQL** del Bloque 2 dentro de `cdps-g<NUM>-core`:
 
-1. **Límites de recursos y cuotas (*cgroups*):** `resources.requests` y `resources.limits` (CPU y memoria) en Wagtail y PostgreSQL según `team_GXX_params.yaml`, `securityContext` endurecido (`runAsNonRoot: true`, `allowPrivilegeEscalation: false`), más `LimitRange` y `ResourceQuota` en el *namespace*.
-2. **Aislamiento *Zero-Trust* sobre PostgreSQL (`NetworkPolicy`):** política `default-deny-postgres-ingress` sobre `app: postgres` + política `allow-wagtail-to-postgres` permitiendo **solo** TCP `5432` desde Pods `app: wagtail` en `cdps-g<NUM>-core`. Verificar acceso permitido desde Wagtail y bloqueado desde otro Pod del mismo *namespace* y desde `default`.
-3. **Observabilidad en vivo (Prometheus + Grafana):** desplegar Prometheus (raspando `/metrics` de Wagtail cada `5s`/`10s`/`15s` según ficha: `cdps_db_up`, `cdps_db_latency_ms`, `cdps_http_requests_total`) y Grafana con panel propio, automatizado con `auto-e3.py` / `lib_e3.py`.
-4. **Prueba de caos principal (Eje B):** demostrar el vector asignado en vuestra ficha (`resource_saturation`, `db_network_isolation` o `load_and_pod_eviction`) correlacionando las gráficas de Grafana con la recuperación automática del sistema.
+1. **Métricas nativas (`/metrics`):** verificar que Wagtail expone en formato Prometheus `cdps_db_up`, `cdps_db_latency_ms`, `cdps_http_requests_total` y `cdps_status_checks_total`.
+2. **Despliegue de Prometheus + Grafana:** desplegar **Prometheus** (configurado mediante `ConfigMap` para raspar `wagtail:8000/metrics` cada `5s`/`10s`/`15s` según vuestra ficha) y **Grafana** (con *datasource* Prometheus y dashboard propio mostrando tasa de peticiones `rate(cdps_http_requests_total[1m])`, códigos `2xx/5xx`, `cdps_db_up` y `cdps_db_latency_ms`), automatizado con `auto-e3.py` / `lib_e3.py`.
+3. **Prueba de caos principal observada en vivo (Eje B):** demostrar el vector asignado en vuestra ficha (`load_and_pod_eviction`, `db_outage_observability` o `rolling_update_under_load`) correlacionando los logs con las gráficas de Grafana durante el fallo y la recuperación automática.
 
-**Mejoras opcionales:** `HPA` con `metrics-server`, reglas de alerta en Prometheus/Alertmanager, `postgres_exporter` o `PodDisruptionBudget`.
+**Mejoras opcionales:** alertas en Prometheus/Alertmanager, `postgres_exporter`, autoescalado `HPA`, o *(ampliación avanzada)* límites de recursos (`requests`/`limits`) y `NetworkPolicy`.
 
 ---
 
@@ -113,8 +112,8 @@ Sin cambiar de aplicación ni introducir microservicios, este bloque endurece di
 
 Recomendado solo tras completar y verificar los Bloques 1–3 (vía recomendada para optar a **Matrícula de Honor**):
 
-- Desplegar un motor LLM de pesos abiertos (`Ollama`, `llama.cpp` server o `vLLM`) en `cdps-g<NUM>-llm` exponiendo `/v1/chat/completions`, protegido con límites estrictos de CPU/RAM (`resources.limits`) y `NetworkPolicy`.
-- Conectar un *gateway* editorial (`/llm-g<NUM>/summarize`) para resumir/titular páginas de Wagtail con cabecera `X-CDPS-LLM-Team` y *timeout* estricto de primer token (`TTFT <= T_max` → `Timeout_Graceful`) sin desestabilizar el nodo ni el CMS.
+- Desplegar un motor LLM de pesos abiertos (`Ollama`, `llama.cpp` server o `vLLM`) en `cdps-g<NUM>-llm` exponiendo `/v1/chat/completions`, con sonda `readinessProbe` adecuada al arranque del modelo.
+- Conectar un *gateway* editorial (`/llm-g<NUM>/summarize`) para resumir/titular páginas de Wagtail con cabecera `X-CDPS-LLM-Team` y *timeout* estricto de primer token (`TTFT <= T_max` → `Timeout_Graceful`) sin bloquear el CMS.
 
 ---
 
@@ -143,7 +142,7 @@ Recomendado solo tras completar y verificar los Bloques 1–3 (vía recomendada 
 
 - **ID de equipo y hash:** `GXX` / `TEAM_HASH` *(copiar de `team_GXX_params.yaml`)*
 - **Eje A (entrada `E2`):** `Traefik` | `HAProxy` | `Envoy-Gateway`
-- **Eje B (caos `E3`):** `resource_saturation` | `db_network_isolation` | `load_and_pod_eviction`
+- **Eje B (caos `E3`):** `load_and_pod_eviction` | `db_outage_observability` | `rolling_update_under_load`
 - **Integrantes (máx. 3):** completar en Moodle y en la portada de la memoria *(no subir DNIs, contraseñas reales ni correos personales a repositorios públicos)*.
 
 ---
