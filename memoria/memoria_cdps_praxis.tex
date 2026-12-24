@@ -1,0 +1,156 @@
+\documentclass[11pt, a4paper]{article}
+
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage[spanish, bidi=basic, provide=*]{babel}
+\babelprovide[import, onchar=ids fonts]{spanish}
+\babelprovide[import, onchar=ids fonts]{english}
+\babelfont{rm}{Noto Sans}
+\usepackage{enumitem}
+\setlist[itemize]{label=-}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\definecolor{upmblue}{RGB}{0, 61, 165}
+\definecolor{slate}{RGB}{71, 85, 105}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=upmblue,
+    urlcolor=upmblue,
+    citecolor=upmblue,
+    pdftitle={Memoria de la Práctica Final CDPS-PRAXIS},
+    pdfauthor={Equipo TEAM-XX}
+}
+
+\title{
+    \textbf{\Large Centros de Datos y de Provisión de Servicios (CDPS)}\\[0.3cm]
+    \textbf{\huge Memoria de la Práctica Final PBL}\\[0.2cm]
+    \large Metodología PRAXIS: Especificación, Auditoría de IA y Resiliencia en 3 Escenarios Consecutivos
+}
+\author{
+    Equipo: \textbf{TEAM-XX} \\
+    Integrantes (máx. 3): Nombre 1, Nombre 2, Nombre 3 \\
+    \small Departamento de Ingeniería de Sistemas Telemáticos (DIT) --- ETSIT, Universidad Politécnica de Madrid
+}
+\date{Curso 2026--2027}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+Esta memoria documenta el diseño, la especificación formal previa, el desarrollo asistido por inteligencia artificial de forma auditada y la verificación mediante ingeniería del caos de la práctica final de CDPS. El trabajo se articula en tres escenarios consecutivos (\texttt{E1\_Containers}, \texttt{E2\_K8s\_Core} y \texttt{E3\_K8s\_Resilience}), manteniendo la trazabilidad entre los invariantes de \texttt{spec.md}, las decisiones arquitectónicas de \texttt{decisions.adr}, el diario de prompts (\texttt{PROMPT\_JOURNAL.md}) y las evidencias de ejecución obtenidas.
+\end{abstract}
+
+\vspace{1cm}
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Campo} & \textbf{Valor} \\
+\midrule
+Identificador del equipo & \texttt{TEAM-XX} \\
+Escenarios cubiertos & \texttt{E1\_Containers} $\rightarrow$ \texttt{E2\_K8s\_Core} $\rightarrow$ \texttt{E3\_K8s\_Resilience} \\
+Repositorio / Commit de diseño previo & \texttt{<url-o-hash-git-antes-del-primer-prompt>} \\
+Entorno de ejecución & Docker/Podman (\texttt{E1}) --- Kubernetes / Kind / k3s / GKE (\texttt{E2}, \texttt{E3}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+\tableofcontents
+\newpage
+
+\section{Resumen ejecutivo y arquitectura global}
+\label{sec:resumen}
+\begin{itemize}
+    \item \textbf{Propósito del sistema:} descripción breve del servicio base elegido o asignado y de cómo evoluciona de forma consecutiva a través de los tres escenarios.
+    \item \textbf{Resumen de resultados:} grado de cumplimiento de los invariantes, supervivencia ante pruebas de caos y principales aprendizajes del equipo.
+    \item \textbf{Diagrama/descripción de la arquitectura final:} relación entre los componentes desplegados en Kubernetes en \texttt{E3\_K8s\_Resilience}.
+\end{itemize}
+
+\section{Evolución de especificaciones e invariantes (\texttt{spec.md})}
+\label{sec:specs}
+\subsection{Diseño previo antes de programar (Paso 0)}
+Documentación del estado inicial de la especificación congelada antes de enviar el primer prompt de implementación a un LLM.
+
+\subsection{Invariantes formales por escenario}
+Resumen tabular de los invariantes definidos para cada etapa consecutiva:
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Escenario} & \textbf{Invariante principal} & \textbf{Vector de caos} \\
+\midrule
+\texttt{E1\_Containers} & Validación de entrada y fallo explícito (\texttt{exit 1}) & Parada abrupta y config inválida \\
+\texttt{E2\_K8s\_Core} & $\text{Availability}(t) = 200\text{ OK}$ con $n_{\text{healthy}} \ge 1$ & Eliminación abrupta de Pod \\
+\texttt{E3\_K8s\_Resilience} & Contención \textit{cgroup} (\texttt{limits}) y \texttt{NetworkPolicy} BD & Saturación, corte BD o carga + Pod \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Decisiones arquitectónicas (\texttt{decisions.adr})}
+\label{sec:adr}
+\begin{itemize}
+    \item \textbf{Contexto y tensiones:} principales compromisos entre simplicidad, aislamiento y resiliencia.
+    \item \textbf{Alternativas descartadas:} justificación técnica de al menos dos alternativas rechazadas por etapa clave.
+    \item \textbf{Consecuencias asumidas:} nuevos modos de fallo introducidos y cómo se acotan.
+\end{itemize}
+
+\section{Desarrollo consecutivo y evidencias (capturas y logs)}
+\label{sec:escenarios}
+
+\subsection{Escenario 1: Servicio contenerizado reproducible (\texttt{E1\_Containers})}
+\begin{itemize}
+    \item Estructura de la imagen OCI y externalización de la configuración.
+    \item CLI de ciclo de vida (\texttt{build/up/down/status} o \texttt{define/start/stop/undefine}).
+    \item Capturas y logs: arranque limpio, rechazo de configuración inválida y prueba de parada/reinicio.
+\end{itemize}
+
+\subsection{Escenario 2: Migración declarativa a Kubernetes (\texttt{E2\_K8s\_Core})}
+\begin{itemize}
+    \item Paso de gestión imperativa (\texttt{E1}) a \texttt{Deployment}, \texttt{ConfigMap}/\texttt{Secret} y \texttt{Service}.
+    \item Configuración de \texttt{readinessProbe}, \texttt{livenessProbe} y \texttt{preStop}.
+    \item Capturas y logs: escalado de réplicas y prueba de caos (\texttt{kubectl delete pod --wait=false}) bajo sondeo continuo.
+\end{itemize}
+
+\subsection{Escenario 3: Límites de recursos, aislamiento de BD y observabilidad (\texttt{E3\_K8s\_Resilience})}
+\begin{itemize}
+    \item Endurecimiento sobre el despliegue de \texttt{E2}: \texttt{resources.requests/limits}, \texttt{LimitRange}, \texttt{ResourceQuota} y \texttt{NetworkPolicy} (\textit{Default-Deny} + \texttt{allow-wagtail-to-postgres}) sobre PostgreSQL.
+    \item Observabilidad en tiempo real con Prometheus y Grafana raspando \texttt{/metrics}.
+    \item Capturas y logs: verificación de cuotas y \texttt{NetworkPolicy}, prueba de caos del Eje B y gráficas de Grafana mostrando fallo y recuperación automática.
+\end{itemize}
+
+\section{Auditoría del uso de IA (\texttt{PROMPT\_JOURNAL.md})}
+\label{sec:ia}
+\begin{itemize}
+    \item \textbf{Estrategia de prompting:} cómo se trasladaron las restricciones de \texttt{spec.md} a los prompts.
+    \item \textbf{Alucinaciones y errores interceptados:} ejemplos concretos donde el modelo propuso APIs obsoletas, configuraciones inseguras o código erróneo, y cómo se corrigieron.
+    \item \textbf{Métricas del diario:} número de revisiones de especificación, iteraciones de prompt y fallos de despliegue detectados.
+\end{itemize}
+
+\section{Análisis de resultados, telemetría y esfuerzo}
+\label{sec:resultados}
+\begin{itemize}
+    \item Resumen de \texttt{telemetry/self\_report.yaml} comparando horas dedicadas, fallos de construcción y pruebas superadas entre \texttt{E1}, \texttt{E2} y \texttt{E3}.
+    \item Interpretación de métricas (Prometheus, Grafana, OpenTelemetry o logs de \texttt{harness.test}).
+    \item Cuellos de botella identificados y mejoras propuestas para futuras iteraciones.
+\end{itemize}
+
+\section{Conclusiones y aprendizajes individuales}
+\label{sec:conclusiones}
+\begin{itemize}
+    \item Balance global del equipo sobre el enfoque PRAXIS frente al desarrollo ad hoc asistido por IA.
+    \item Reflexión breve individual de cada integrante (máximo 3 personas): qué decisiones comprendió mejor y qué retos superó al preparar la traza en papel y la defensa oral.
+\end{itemize}
+
+\appendix
+\section{Índice de ficheros y entregables del repositorio}
+\label{app:entregables}
+Listado verificable de los ficheros entregados junto con esta memoria (\texttt{spec.md}, \texttt{decisions.adr}, \texttt{docs/PROMPT\_JOURNAL.md}, \texttt{src/}, \texttt{harness.test}, \texttt{telemetry/self\_report.yaml} y directorio de capturas).
+
+\end{document}

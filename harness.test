@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# harness.test — Suite de verificación de caos PRAXIS (CDPS 2026-27)
+# Uso:
+#   SCENARIO=E1 bash harness.test
+#   NAMESPACE=cdps-g07-core SCENARIO=E2 SERVICE_URL=http://127.0.0.1:8080 bash harness.test
+#   NAMESPACE=cdps-g07-core SCENARIO=E3 SERVICE_URL=http://127.0.0.1:8080 bash harness.test
+#   LLM_NS=cdps-g07-llm SCENARIO=E4 SERVICE_URL=http://127.0.0.1:8082 bash harness.test
+set -euo pipefail
+
+NAMESPACE="${NAMESPACE:-cdps-g07-core}"
+LLM_NS="${LLM_NS:-cdps-g07-llm}"
+SCENARIO="${SCENARIO:-E2}"
+SERVICE_URL="${SERVICE_URL:-http://127.0.0.1:8080}"
+LOG_DIR="${LOG_DIR:-telemetry}"
+TIMESTAMP="$(date +%Y%m%dT%H%M%S)"
+REPORT="${LOG_DIR}/chaos_${SCENARIO}_${TIMESTAMP}.log"
+
+mkdir -p "$LOG_DIR"
+exec > >(tee -a "$REPORT") 2>&1
+
+echo "=== PRAXIS Chaos Harness | Scenario=${SCENARIO} | NS=${NAMESPACE} | ${TIMESTAMP} ==="
+
+FAULTS_INJECTED=0
+FAULTS_SURVIVED=0
+
+record_result() {
+  local name="$1"
+  local status="$2"
+  FAULTS_INJECTED=$((FAULTS_INJECTED + 1))
+  if [[ "$status" == "PASS" ]]; then
+    FAULTS_SURVIVED=$((FAULTS_SURVIVED + 1))
+    echo "[PASS] ${name}"
+  else
+    echo "[FAIL] ${name}"
+  fi
+}
+
+case "$SCENARIO" in
+  E1)
+    echo "[E1] Ejecutar la batería local de Docker Compose (cli_e1.sh define/start/stop/undefine + kill + db stop)"
+    echo "  TODO: invocar vuestra batería de pruebas de E1 sobre http://127.0.0.1:<APP_PORT>/cdps-status"
+    ;;
+
+  E2)
+    echo "[E2-T3] Sondeo continuo + borrado abrupto de un único Pod de Wagtail"
+    POD="$(kubectl get pods -n "$NAMESPACE" -l app=wagtail -o jsonpath='{.items[0].metadata.name}')"
+    kubectl delete pod -n "$NAMESPACE" "$POD" --wait=false
+
+    HTTP_ERRORS=0
+    for i in $(seq 1 30); do
+      CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "${SERVICE_URL}/cdps-status" || echo "000")"
+      echo "  probe #${i}: HTTP ${CODE}"
+      if [[ "$CODE" == "502" || "$CODE" == "503" || "$CODE" == "000" ]]; then
+        HTTP_ERRORS=$((HTTP_ERRORS + 1))
+      fi
+      sleep 0.5
+    done
+    kubectl rollout status deployment/wagtail -n "$NAMESPACE" --timeout=90s || true
+    if [[ "$HTTP_ERRORS" -eq 0 ]]; then
+      record_result "E2 pod eviction zero 502/503" "PASS"
+    else
+      record_result "E2 pod eviction (${HTTP_ERRORS} HTTP errors)" "FAIL"
+    fi
+    ;;
+
+  E3)
+    echo "[E3-T1] Comprobación de ResourceQuota, LimitRange y resources.limits en ${NAMESPACE}"
+    kubectl get resourcequota,limitrange -n "$NAMESPACE"
+    kubectl get pod -n "$NAMESPACE" -l app=wagtail -o jsonpath='{range .items[*]}{.metadata.name}{" -> limits="}{.spec.containers[0].resources.limits}{"\n"}{end}'
+
+    echo "[E3-T2] Comprobación de NetworkPolicy sobre postgres:5432 (bloqueo a Pod no autorizado)"
+    if kubectl run intruder-check -n default --rm -i --restart=Never --image=busybox:1.36 -- \
+         nc -z -w 2 "postgres.${NAMESPACE}.svc.cluster.local" 5432 2>/dev/null; then
+      record_result "E3 NetworkPolicy bloquea acceso intruso a postgres:5432" "FAIL"
+    else
+      record_result "E3 NetworkPolicy bloquea acceso intruso a postgres:5432" "PASS"
+    fi
+
+    echo "[E3-T4] Comprobación de métricas Prometheus en ${SERVICE_URL}/metrics"
+    METRICS="$(curl -s --max-time 3 "${SERVICE_URL}/metrics" || true)"
+    if echo "$METRICS" | grep -q "cdps_db_up"; then
+      record_result "E3 endpoint /metrics operativo para Prometheus" "PASS"
+    else
+      record_result "E3 endpoint /metrics operativo para Prometheus" "FAIL"
+    fi
+    ;;
+
+  E4)
+    echo "[E4-T1] Comprobación de timeout TTFT <= T_max y contención cgroup de memoria"
+    kubectl top pod -n "$LLM_NS" || echo "  (metrics-server no disponible; verificar en Prometheus/Grafana)"
+    STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${SERVICE_URL}/v1/chat/completions" || echo "000")"
+    echo "  HTTP status bajo carga adversarial: ${STATUS}"
+    ;;
+
+  *)
+    echo "[ERROR] Escenario desconocido: ${SCENARIO} (valores validos: E1, E2, E3, E4)"
+    exit 1
+    ;;
+esac
+
+echo "=== Summary: survived=${FAULTS_SURVIVED}/${FAULTS_INJECTED} | log=${REPORT} ==="

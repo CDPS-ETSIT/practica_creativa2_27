@@ -1,0 +1,39 @@
+# Secretos y credenciales locales (NUNCA subir a GitHub)
+.env
+*.env
+!*.env.example
+!config.invalid.env
+*secret*.yaml
+*secret*.yml
+!*.example.yaml
+!*.example.yml
+kubeconfig
+*.kubeconfig
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.sqlite3
+
+# Sistemas operativos y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Temporales de LaTeX (memoria/)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.out
+*.synctex.gz
+*.toc

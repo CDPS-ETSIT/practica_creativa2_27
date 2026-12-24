@@ -1,0 +1,38 @@
+# ADR-001: [Título breve de la decisión arquitectónica]
+
+- **Equipo:** `TEAM-XX`
+- **Estado:** `[PROPOSED | ACCEPTED | SUPERSEDED_BY_ADR-XXX]`
+- **Fecha:** `YYYY-MM-DD`
+- **Escenario:** `E1_Containers | E2_K8s_Core | E3_K8s_Resilience | E4_K8s_LLM_Optional`
+- **Fase:** `v1_VM | v2_K8s`
+
+## 1. Contexto y problema
+
+¿Qué tensión de sistemas distribuidos resuelve esta decisión? (Ej.: migración de VMs KVM/OVS con `cloud-init` a Pods efímeros con `ConfigMap`/Downward API; aislamiento Zero-Trust; contención de memoria de inferencia).
+
+## 2. Decisión tomada
+
+Describe la solución concreta, los componentes implicados y el diagrama ASCII de topología:
+
+```text
+[Cliente] --> [Ingress / Service] --> [Pod 1..n (ConfigMap + readinessProbe)]
+                                  \-> [Prometheus / OTel Collector]
+```
+
+## 3. Alternativas descartadas (mínimo 2)
+
+| Alternativa considerada | Ventaja aparente | Motivo técnico de descarte |
+| :--- | :--- | :--- |
+| Alternativa A (ej. `docker-compose` único host) | Simplicidad local | Sin plano de control reconciliable ni tolerancia a caída de nodo. |
+| Alternativa B (ej. copiar HTML dentro de imagen) | Menos manifiestos | Obliga a reconstruir imágenes ante cambios de configuración. |
+
+## 4. Consecuencias y nuevos modos de fallo introducidos
+
+- **Positivas:** (desacoplamiento, reproducibilidad, recuperación automática...).
+- **Costes / Riesgos:** (latencia de convergencia, complejidad de `NetworkPolicy`, arranque en frío...).
+- **Cómo se verifican los riesgos en `harness.test`:** indicar qué prueba concreta demuestra que los riesgos están acotados.
+
+## 5. Relación con invariantes de `spec.md`
+
+- Protege: `Invariante 1`, `Invariante 2`.
+- Rastreabilidad al prompt: referencia a la entrada `PJ-XX` en `docs/PROMPT_JOURNAL.md`.

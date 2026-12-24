@@ -1,0 +1,331 @@
+\documentclass[11pt, a4paper]{article}
+
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage[spanish, bidi=basic, provide=*]{babel}
+\babelprovide[import, onchar=ids fonts]{spanish}
+\babelprovide[import, onchar=ids fonts]{english}
+\babelfont{rm}{Noto Sans}
+\usepackage{enumitem}
+\setlist[itemize]{label=-}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xurl}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\definecolor{upmblue}{RGB}{0, 61, 165}
+\definecolor{slate}{RGB}{71, 85, 105}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=upmblue,
+    urlcolor=upmblue,
+    citecolor=upmblue,
+    pdftitle={Memoria de la Práctica Final CDPS-PRAXIS (v2)},
+    pdfauthor={Equipo TEAM-XX}
+}
+
+\title{
+    \textbf{\Large Centros de Datos y de Provisión de Servicios (CDPS)}\\[0.3cm]
+    \textbf{\huge Memoria de la Práctica Final PBL}\\[0.2cm]
+    \large Metodología PRAXIS: Especificación, Auditoría de IA y Resiliencia en 3 Escenarios Consecutivos
+}
+\author{
+    Equipo: \textbf{TEAM-XX} \\
+    Integrantes (máx. 3): Nombre 1, Nombre 2, Nombre 3 \\
+    \small Departamento de Ingeniería de Sistemas Telemáticos (DIT) --- ETSIT, Universidad Politécnica de Madrid
+}
+\date{Curso 2026--2027}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+Esta memoria documenta el diseño previo, la especificación formal, la selección de proyectos de software existentes, el desarrollo asistido por inteligencia artificial de forma auditada y la verificación mediante ingeniería del caos de la práctica final de CDPS. El trabajo se articula en tres escenarios consecutivos (\texttt{E1\_Containers}, \texttt{E2\_K8s\_Core} y \texttt{E3\_K8s\_Resilience}), manteniendo trazabilidad completa entre los invariantes de \texttt{spec.md}, las decisiones de \texttt{decisions.adr}, el diario de prompts (\texttt{PROMPT\_JOURNAL.md}), los ficheros entregados y las capturas de ejecución.
+\end{abstract}
+
+\vspace{0.8cm}
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Campo} & \textbf{Valor} \\
+\midrule
+Identificador del equipo & \texttt{TEAM-XX} \\
+Secuencia obligatoria & \texttt{E1\_Containers} $\rightarrow$ \texttt{E2\_K8s\_Core} $\rightarrow$ \texttt{E3\_K8s\_Resilience} \\
+Repositorio GitHub & \texttt{https://github.com/<cuenta>/cdps-praxis-team-XX} \\
+Commit de diseño previo (Paso 0, sin IA) & \texttt{<hash-git-antes-del-primer-prompt>} \\
+Tags de cierre de fase & \texttt{v1.0-e1}, \texttt{v2.0-e2}, \texttt{v3.0-e3} (y \texttt{v4.0-e4} si aplica) \\
+Referencia histórica PC1 & \texttt{auto-p2.py} / \texttt{lib\_vm.py} (KVM/OVS, \texttt{cloud-init}) \\
+Automatización objetivo & \texttt{auto-k8s.py} / \texttt{lib\_k8s.py} (usando \texttt{kubeconfig}, sin \texttt{sudo}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+\tableofcontents
+\newpage
+
+\phantomsection
+\section*{Introducción: enfoque de la práctica y uso de IA (Metodología PRAXIS)}
+\addcontentsline{toc}{section}{Introducción: enfoque de la práctica y uso de IA (Metodología PRAXIS)}
+
+En esta práctica final de \textbf{Centros de Datos y de Provisión de Servicios (CDPS)} trabajaréis como ingenieros de sistemas distribuidos bajo la metodología \textbf{PRAXIS}. El uso de inteligencia artificial para generar código, scripts o manifiestos de infraestructura no está prohibido: al contrario, forma parte explícita del proceso de trabajo. Sin embargo, el criterio de evaluación cambia por completo respecto a una práctica convencional: \textbf{no se evalúa cuánto código es capaz de generar la IA, sino vuestra capacidad para especificar el sistema, razonar su arquitectura, auditar lo que produce el modelo y demostrar su resiliencia ante fallos reales}.
+
+El objetivo es evitar el \emph{vibe-coding} (pedir código a la IA y probar hasta que «parezca que funciona» sin comprender qué hace). Cuando un sistema distribuido falla en producción, la sintaxis generada automáticamente no sirve de nada si el equipo no domina los estados, los límites y las condiciones de fallo del sistema.
+
+\subsection*{Aviso importante: IA permitida en la práctica frente a examen oral y escrito (sin IA)}
+
+Aunque durante el desarrollo de la práctica \textbf{permitimos utilizar GitHub Copilot para generar y refinar ficheros}, es imprescindible tener presente desde el primer día que \textbf{tanto en la defensa oral individual como en el examen escrito presencial} (nota mínima obligatoria de \texttt{5.0}, sin IA ni autocompletado) \textbf{será necesario conocer, interpretar, corregir y escribir por cuenta propia}:
+\begin{itemize}
+  \item \textbf{Código en Python} (scripts CLI, librerías de orquestación, vistas/middleware web \texttt{/cdps-status}, \texttt{/metrics} y validación de configuración).
+  \item \textbf{Ficheros de Docker (\texttt{Dockerfile})} (imágenes base fijadas, capas reproducibles, usuarios no-root, estáticos y arranque correcto como PID 1).
+  \item \textbf{Ficheros de Docker Compose (\texttt{compose.yaml})} (servicios, redes aisladas, volúmenes persistentes, \texttt{healthcheck}, \texttt{depends\_on} y políticas de reinicio).
+  \item \textbf{Manifiestos YAML de Kubernetes} (\texttt{Deployment}, \texttt{StatefulSet}, \texttt{PVC}, \texttt{ConfigMap}, \texttt{Secret}, \texttt{Service}, \texttt{Ingress}, sondas \texttt{readiness}/\texttt{liveness}, \texttt{preStop}, límites de recursos y \texttt{NetworkPolicy}).
+\end{itemize}
+No aceptéis ningún fichero generado por la IA sin leerlo línea por línea y comprobar que sabríais explicarlo y escribirlo vosotros mismos en un examen sin ayuda.
+
+\subsection*{Acceso gratuito a la herramienta de IA: GitHub Copilot (Microsoft / GitHub)}
+
+Para garantizar que todos los estudiantes trabajéis en igualdad de condiciones y sin ningún coste, la herramienta de referencia para la asignatura es \textbf{GitHub Copilot} (ecosistema Microsoft/GitHub, integrado directamente en Visual Studio Code y GitHub), al que tenéis acceso gratuito por ser estudiantes universitarios.
+
+\begin{itemize}
+  \item \textbf{Dónde solicitarlo y guía oficial paso a paso:} daos de alta en el \textbf{GitHub Student Developer Pack} y seguid la documentación oficial de GitHub para activar Copilot como estudiante:\\
+  \url{https://education.github.com/pack}\\
+  \url{https://docs.github.com/en/copilot/how-tos/copilot-on-github/set-up-copilot/enable-copilot/set-up-for-students}
+  \item \textbf{Requisitos y plazo:} utilizad vuestro correo institucional universitario (\texttt{@alumnos.upm.es}) y la documentación de matrícula que solicite la plataforma. \textbf{Haced esta solicitud durante la primera semana}, ya que la validación académica de GitHub puede tardar varios días.
+  \item \textbf{Activación:} una vez aprobado el paquete, activad GitHub Copilot en vuestra cuenta de GitHub e instalad la extensión oficial en Visual Studio Code. Toda la práctica está diseñada para poder completarse íntegramente con este acceso gratuito.
+\end{itemize}
+
+\subsection*{Reglas de trabajo en equipo (máximo 3 personas)}
+
+El desarrollo sigue dos reglas obligatorias desde el primer día:
+
+\begin{enumerate}
+  \item \textbf{Usar GitHub para todo el proyecto y mostrar el historial:} todo el trabajo del equipo (especificaciones, código, manifiestos, pruebas, diario de prompts y esta memoria) debe alojarse y versionarse en un \textbf{repositorio de GitHub} desde el primer día, con \emph{commits} individuales de cada integrante y etiquetas por fase (\texttt{v1.0-e1}, \texttt{v2.0-e2}, \texttt{v3.0-e3}). El historial completo de GitHub (\emph{Commits} e \emph{Insights $\rightarrow$ Contributors}) se documentará en la memoria y se mostrará en directo en la defensa oral.
+  \item \textbf{Diseño previo antes de generar código (Paso 0, sin IA):} antes de pedirle a Copilot un solo fichero de código, \texttt{Dockerfile} o manifiesto YAML, debéis redactar y congelar en GitHub vuestra especificación (\texttt{spec.md}) y vuestras decisiones arquitectónicas (\texttt{decisions.adr}). En esos documentos fijáis los parámetros válidos, los estados del sistema, los invariantes que deben cumplirse y qué ocurrirá cuando falle una dependencia.
+  \item \textbf{Auditar cada interacción relevante (\texttt{PROMPT\_JOURNAL.md}):} el prompt pasa a formar parte de la documentación de ingeniería. Debéis registrar en \texttt{docs/PROMPT\_JOURNAL.md} las restricciones técnicas que le disteis a Copilot, los errores, omisiones o alucinaciones que detectasteis en sus respuestas y cómo los corregisteis. Usar IA no penaliza; entregar código opaco que no sabéis explicar, sí.
+\end{enumerate}
+
+\subsection*{Recorrido de la práctica: 3 fases consecutivas y 1 fase opcional}
+
+La práctica se desarrolla de forma \textbf{consecutiva} sobre una evolución continua (no son ejercicios desconectados):
+
+\begin{enumerate}
+  \item \textbf{Fase 1 — \texttt{E1\_Containers} (Contenedores puros, sin Kubernetes):} despliegue reproducible y configurable de \textbf{Wagtail (Python/Django) + Gunicorn + WhiteNoise + PostgreSQL 16} en contenedores, con configuración externalizada, \emph{endpoint} \texttt{/cdps-status} (\texttt{SELECT 1}), cabecera \texttt{X-CDPS-Team}, CLI de ciclo de vida (\texttt{define/start/stop/undefine}) que aborte con código \texttt{1} ante parámetros inválidos, y pruebas básicas de caída y recuperación.
+  \item \textbf{Fase 2 — \texttt{E2\_K8s\_Core} (Migración declarativa a Kubernetes):} paso del servicio a Kubernetes mediante \texttt{Deployment}, \texttt{ConfigMap}/\texttt{Secret}, \texttt{Service} y sondas de salud (\texttt{readinessProbe} y \texttt{livenessProbe}), verificando continuidad ante la eliminación abrupta de Pods (\texttt{kubectl delete pod}).
+  \item \textbf{Fase 3 — \texttt{E3\_K8s\_Resilience} (Límites de recursos, aislamiento de BD y observabilidad):} endurecimiento del mismo despliegue Wagtail + PostgreSQL de \texttt{E2} con \texttt{resources.requests/limits}, \texttt{LimitRange}, \texttt{ResourceQuota}, \texttt{NetworkPolicy} sobre PostgreSQL (\texttt{5432}) y monitorización en vivo con Prometheus y Grafana (\texttt{/metrics}).
+  \item \textbf{Fase 4 (Opcional) — \texttt{E4\_K8s\_LLM\_Optional} (Despliegue de un LLM en Kubernetes):} ampliación voluntaria consistente en desplegar un motor de inferencia LLM autohospedado dentro del clúster con límites duros de recursos, aislamiento de red y \emph{timeout} controlado en el cliente.
+\end{enumerate}
+
+\subsection*{Entregables y defensa oral}
+
+Al finalizar, cada equipo entregará un único paquete reproducible compuesto por:
+\begin{itemize}
+  \item \textbf{Ficheros:} \texttt{spec.md}, \texttt{decisions.adr}, \texttt{docs/PROMPT\_JOURNAL.md}, todo el código fuente/manifiestos (\texttt{src/}), la batería de pruebas de caos (\texttt{harness.test}) y el autoinforme de telemetría.
+  \item \textbf{Capturas:} evidencias de terminal, logs y métricas que demuestren tanto el funcionamiento normal como los fallos inyectados y la recuperación en cada fase.
+  \item \textbf{Memoria:} documento técnico entregado obligatoriamente en \textbf{PDF} (redactable con esta plantilla en \LaTeX{}, en formato \texttt{.docx}/Google Docs o en Markdown) que sintetiza la evolución entre fases, justifica las decisiones, analiza las capturas y audita el uso de la IA.
+\end{itemize}
+
+La evaluación se cierra con una \textbf{defensa oral} (15--20 minutos por equipo) en la que revisaréis con el tribunal vuestro \textbf{historial en GitHub} (\emph{commits}, \emph{tags} de fase y contribuciones por integrante), clonaremos vuestro repositorio en limpio, lo desplegaremos, inyectaremos un fallo no anunciado y cada integrante deberá superar, de forma \textbf{individual y sin IA}, una traza en papel del sistema y una pequeña modificación en vivo.
+
+\section{Resumen ejecutivo y arquitectura global}
+\label{sec:resumen}
+\begin{itemize}
+    \item \textbf{Propósito del sistema:} descripción breve del servicio web/API base y de cómo evoluciona de forma consecutiva desde contenedores puros (\texttt{E1}) hasta un despliegue Kubernetes replicado (\texttt{E2}) y endurecido con cuotas, aislamiento de BD y observabilidad (\texttt{E3}).
+    \item \textbf{Principio Etxebarri:} resumen de cómo el equipo garantizó que cada invariante se demostró en papel antes de solicitar código a un LLM.
+    \item \textbf{Resumen de resultados:} grado de cumplimiento de los invariantes, supervivencia ante inyección de caos y principales aprendizajes.
+\end{itemize}
+
+\section{Proyectos de software existentes y stack seleccionado}
+\label{sec:stack}
+En lugar de reimplementar infraestructura desde cero, esta práctica reutiliza e integra proyectos de código abierto estándar en el ecosistema cloud-native:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+\textbf{Capa / Función} & \textbf{Proyecto software} & \textbf{Escenario} & \textbf{Rol en la arquitectura} \\
+\midrule
+Contenedorización & Docker / Podman & \texttt{E1} & Imágenes OCI (\texttt{python:3.12-slim}) y ejecución aislada \\
+CMS / Servidor web & Wagtail + Gunicorn + WhiteNoise & \texttt{E1--E3} & Aplicación Python/Django \textit{stateless}, \texttt{/cdps-status} y \texttt{/metrics} \\
+Base de datos & PostgreSQL 16 (\texttt{postgres:16-alpine}) & \texttt{E1--E3} & Persistencia en volumen nombrado (\texttt{E1}) y \texttt{PVC} (\texttt{E2--E3}) \\
+Orquestación K8s & Kind / k3s / GKE & \texttt{E2--E4} & Plano de control declarativo y reconciliación \\
+Balanceo L4/L7 & Traefik / HAProxy / Envoy-Gateway & \texttt{E2, E3} & Reparto \textit{round-robin} (Eje A) y poda de \texttt{EndpointSlice} \\
+Cuotas / Límites & \texttt{limits}, \texttt{LimitRange}, \texttt{ResourceQuota} & \texttt{E3, E4} & Contención de CPU/RAM (\textit{cgroups}) y presupuesto del \textit{namespace} \\
+Aislamiento de red & \texttt{NetworkPolicy} & \texttt{E3, E4} & Política \textit{Default-Deny} + \texttt{allow-wagtail-to-postgres} (\texttt{5432}) \\
+Observabilidad & Prometheus + Grafana & \texttt{E3, E4} & Recolección de \texttt{/metrics}, \texttt{cdps\_db\_up}, tasa HTTP y CPU/RAM \\
+Inferencia LLM & Ollama / \texttt{llama.cpp} / vLLM & \texttt{E4} (opc.) & API \texttt{/v1/chat/completions} acotada por \textit{cgroup} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Mejoras opcionales en \texttt{E3} (si aplica al equipo):}
+\begin{itemize}
+    \item \textbf{Autoescalado y disponibilidad:} \texttt{HorizontalPodAutoscaler} (\texttt{HPA}) con \texttt{metrics-server} y \texttt{PodDisruptionBudget} (\texttt{PDB}).
+    \item \textbf{Observabilidad ampliada:} reglas de alerta en Prometheus/\texttt{Alertmanager} o \texttt{postgres\_exporter} para métricas internas de PostgreSQL.
+\end{itemize}
+
+\section{Especificaciones e invariantes (\texttt{spec.md})}
+\label{sec:specs}
+\subsection{Diseño previo antes de programar (Paso 0)}
+Documentación del estado inicial de la especificación congelada en Git antes de abrir el IDE o enviar el primer prompt de implementación.
+
+\subsection{Invariantes formales y vectores de caos}
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+\textbf{Escenario} & \textbf{Invariante principal} & \textbf{Vector de caos} \\
+\midrule
+\texttt{E1\_Containers} & Validación estricta (\texttt{exit 1} ante error) & Parada abrupta y config inválida \\
+\texttt{E2\_K8s\_Core} & $\text{Availability}(t) = 200\text{ OK}$ con $n_{\text{healthy}} \ge 1$ & \texttt{kubectl delete pod --wait=false} \\
+\texttt{E3\_K8s\_Resilience} & $\text{CPU/Mem} \le \text{Limit}$ y \texttt{postgres:5432} solo desde \texttt{wagtail} & Saturación, corte \texttt{NetPol} o carga + Pod \\
+\texttt{E4\_K8s\_LLM\_Optional} & $\text{Mem}_{\text{LLM}}(t) \le \text{Limit}_{\text{cgroup}}$ y $T_{\text{inf}} > 5\,\text{s} \Rightarrow \text{Timeout\_Graceful}$ & Contexto largo / concurrencia extrema \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Decisiones arquitectónicas (\texttt{decisions.adr})}
+\label{sec:adr}
+\begin{itemize}
+    \item \textbf{Transición imperativo $\rightarrow$ declarativo:} contraste entre el modelo clásico de PC1 (VMs KVM/OVS, \texttt{cloud-init}) y la orquestación con Kubernetes (\texttt{ConfigMap}, \texttt{Downward API}, \texttt{kubeconfig}).
+    \item \textbf{Alternativas descartadas:} justificación técnica de al menos dos alternativas rechazadas por etapa clave (por ejemplo, \textit{docker-compose} en un único host frente a Kubernetes).
+    \item \textbf{Consecuencias y nuevos fallos:} qué riesgos introduce cada decisión y cómo se verifican en \texttt{harness.test}.
+\end{itemize}
+
+\section{Desarrollo consecutivo y evidencias (capturas y logs)}
+\label{sec:escenarios}
+
+En esta sección debéis contar, con vuestras propias palabras y apoyándoos en pruebas reales, cómo ha ido evolucionando vuestro sistema paso a paso. Pensad en cada escenario como un capítulo de una historia técnica continua: primero explicáis \textbf{qué problema real resuelve esta etapa}, después \textbf{cómo lo habéis construido y configurado}, a continuación \textbf{qué ocurrió cuando inyectasteis fallos} (comentando cada captura con tiempos y códigos HTTP reales) y, por último, \textbf{qué limitaciones siguen abiertas} y justifican pasar al siguiente escenario.
+
+\subsection[Escenario 1: Servicio contenerizado reproducible (\texttt{E1\_Containers})]{Escenario 1: Servicio contenerizado reproducible (\texttt{E1\_Containers})}
+
+\paragraph{¿Qué problema resolvemos aquí y por qué importa?}
+El objetivo de esta primera etapa es dejar atrás los despliegues manuales («en mi portátil funciona») y conseguir que cualquier persona —o el tribunal en la defensa oral— pueda levantar vuestro gestor de contenidos \textbf{Wagtail (Python/Django) + PostgreSQL 16} en segundos, sin secretos escritos en el código y con un comportamiento predecible si algo falla. Al separar la aplicación web sin estado (\textit{stateless}) de la base de datos persistente, dejáis los cimientos listos para escalar después en Kubernetes.
+
+\paragraph{Qué debéis explicar de vuestra solución:}
+\begin{itemize}
+    \item \textbf{Imagen reproducible y segura (\texttt{Dockerfile}):} explicad cómo empaquetasteis la app sobre \texttt{python:3.12-slim} con un usuario sin privilegios (\texttt{appuser}, UID \texttt{1000}), cómo servís los estáticos con \texttt{WhiteNoise} (\texttt{collectstatic}) con \texttt{DJANGO\_DEBUG=false} y por qué arrancáis con \texttt{exec gunicorn} como PID 1 en lugar de \texttt{manage.py runserver}.
+    \item \textbf{Orquestación local y aislamiento (\texttt{compose.yaml}):} describid los contenedores (\texttt{wagtail\_cdps\_<NUM>} y \texttt{postgres\_cdps\_<NUM>}), la imagen \texttt{cdps-wagtail:g<NUM>}, la red dedicada (\texttt{cdps-g<NUM>-net}) sin exponer el puerto \texttt{5432} al host, el volumen persistente (\texttt{cdps-g<NUM>-pgdata}) y el \texttt{healthcheck} de PostgreSQL (\texttt{pg\_isready}) combinado con \texttt{depends\_on: condition: service\_healthy}.
+    \item \textbf{Diagnóstico real y CLI (\texttt{/cdps-status} y \texttt{cli\_e1.sh}):} explicad cómo valida \texttt{cli\_e1.sh define} el rango de puerto (\texttt{APP\_PORT}) y la regla extra de vuestro \texttt{team\_GXX\_params.yaml} devolviendo \texttt{exit 1} ante errores, y cómo \texttt{/cdps-status} ejecuta una consulta real \texttt{SELECT 1} devolviendo \texttt{HTTP 200} o \texttt{503} junto con la cabecera \texttt{X-CDPS-Team}.
+\end{itemize}
+
+\paragraph{Pruebas ejecutadas y capturas a comentar (\texttt{captures/e1/}, 7 capturas):}
+No os limitéis a pegar las imágenes: comentad debajo de cada captura qué comando lanzasteis, qué observasteis y cuántos segundos tardó el sistema en responder o recuperarse:
+\begin{enumerate}
+    \item \textbf{Validación negativa (\texttt{E1-T1}, \texttt{01\_e1\_invalid\_config\_exit1.png}):} rechazo con \texttt{exit 1} ante fichero inexistente y ante \texttt{config.invalid.env} sin crear contenedores.
+    \item \textbf{Arranque limpio y marca de agua (\texttt{E1-T2}, \texttt{02\_e1\_up\_and\_status.png} y \texttt{03\_e1\_cdps\_status\_http200.png}):} contenedores \texttt{healthy}, cabecera \texttt{X-CDPS-Team}, JSON \texttt{HTTP 200} con \texttt{"db\_status":"ok"} y título personalizado de Wagtail.
+    \item \textbf{Persistencia (\texttt{E1-T3}, \texttt{04\_e1\_persistence\_stop\_start.png}):} comprobar que tras \texttt{stop} y \texttt{start} vuestros datos siguen intactos en PostgreSQL.
+    \item \textbf{Caos 1 — muerte súbita web (\texttt{E1-T4}, \texttt{05\_e1\_chaos\_kill\_wagtail.png}):} lanzar \texttt{docker kill} sobre el contenedor web mientras sondeáis \texttt{/cdps-status}; medid cuántos segundos dura el corte hasta que \texttt{restart: unless-stopped} lo levanta.
+    \item \textbf{Caos 2 — caída de PostgreSQL (\texttt{E1-T5}, \texttt{06\_e1\_chaos\_db\_down\_503.png}):} parar solo \texttt{postgres}, verificar que \texttt{/cdps-status} pasa limpiamente a \texttt{HTTP 503} (\texttt{"db\_status":"error"}) y comprobar que vuelve a \texttt{200} al arrancar la BD sin reiniciar Wagtail.
+    \item \textbf{Limpieza total (\texttt{E1-T6}, \texttt{07\_e1\_undefine\_clean.png}):} \texttt{undefine --purge-volumes} dejando cero contenedores, redes ni volúmenes huérfanos.
+\end{enumerate}
+
+\paragraph{Puente hacia el Escenario 2 (qué problema sigue sin resolverse):}
+Explicad con vuestros propios datos de \texttt{E1-T4} por qué un único contenedor web sigue siendo un punto único de fallo (hubo corte real durante el reinicio), no permite repartir carga entre varias réplicas ni sobrevivir a la caída del nodo anfitrión.
+
+\paragraph{Mejoras opcionales incorporadas en \texttt{E1} (si aplica):}
+Indicadlo aquí si habéis añadido alguna ampliación (por ejemplo, \texttt{Dockerfile} \textit{multi-stage} + escaneo \texttt{trivy}, proxy HTTPS local \texttt{Nginx}/\texttt{Caddy}, comandos \texttt{backup}/\texttt{restore} en \texttt{cli\_e1.sh} o ejecución en Podman \textit{rootless}).
+
+\subsection[Escenario 2: Clúster replicado en Kubernetes (\texttt{E2\_K8s\_Core})]{Escenario 2: Clúster web replicado en Kubernetes (\texttt{E2\_K8s\_Core})}
+
+\paragraph{¿Qué problema resolvemos aquí y por qué importa?}
+En esta etapa migraremos exactamente vuestra aplicación de \texttt{E1} (Wagtail + PostgreSQL 16) a \textbf{Kubernetes} para eliminar el punto único de fallo en la capa web. Pasaréis de «arrancar contenedores a mano» a declarar el estado deseado del sistema para que Kubernetes vigile, balancee el tráfico entre múltiples réplicas y sustituya automáticamente cualquier Pod que falle sin que el usuario note un solo error \texttt{502/503}.
+
+\paragraph{Qué debéis explicar de vuestra solución:}
+\begin{itemize}
+    \item \textbf{Migración de estado y configuración:} cómo separasteis los parámetros en \texttt{ConfigMap} y las credenciales en \texttt{Secret}, cómo protegisteis la persistencia de PostgreSQL con un \texttt{StatefulSet} (1 réplica) + \texttt{PersistentVolumeClaim} y por qué los Pods de Wagtail pueden escalarse libremente al ser \textit{stateless}.
+    \item \textbf{Arranque ordenado y migraciones sin colisiones:} como Kubernetes no tiene \texttt{depends\_on}, explicad el papel de vuestro \texttt{initContainer} (\texttt{wait-for-db}) y del \texttt{Job} idempotente de migraciones (\texttt{migrate} + \texttt{init\_cdps\_site}) antes de escalar las réplicas web.
+    \item \textbf{Sondas de salud y apagado sin cortes:} justificad por qué \texttt{readinessProbe} consulta \texttt{/cdps-status} (o vuestro alias asignado \texttt{/health-gxx}) mientras \texttt{livenessProbe} usa \texttt{/cdps-live} (independiente de la BD), y por qué \texttt{lifecycle.preStop} (\texttt{sleep 5}) evita los errores \texttt{502/503} al podar \texttt{Endpoints} antes de detener Gunicorn.
+    \item \textbf{Capa de entrada (Eje A) y automatización sin \texttt{sudo}:} explicad vuestra configuración del balanceador asignado (\texttt{Traefik}, \texttt{HAProxy} o \texttt{Envoy-Gateway}), la política \texttt{rollingUpdate} asignada y cómo funcionan \texttt{auto-k8s.py} y \texttt{lib\_k8s.py} usando únicamente \texttt{kubeconfig}.
+\end{itemize}
+
+\paragraph{Pruebas ejecutadas y capturas a comentar (\texttt{captures/e2/}, 5 capturas):}
+\begin{enumerate}
+    \item \textbf{Validación de réplicas (\texttt{E2-T1}):} intento de despliegue con \texttt{num\_servers} fuera del rango asignado en \texttt{team\_GXX\_params.yaml} devolviendo \texttt{exit 1}.
+    \item \textbf{Clúster sano y reparto \textit{round-robin} (\texttt{E2-T2}):} salida de \texttt{kubectl get all,endpointslices,pvc} y varias peticiones \texttt{curl -i} mostrando distintos \texttt{hostname} de Pod y la cabecera \texttt{X-CDPS-Team}.
+    \item \textbf{Caos 1 — borrado de Pod web sin cortes (\texttt{E2-T3}):} sondeo continuo durante \texttt{kubectl delete pod --wait=false} demostrando \textbf{cero errores \texttt{502/503}} y la reconciliación automática del \texttt{Deployment}.
+    \item \textbf{Caos 2 — persistencia de PostgreSQL (\texttt{E2-T4}):} borrado del Pod \texttt{postgres-0} (o \texttt{stop}/\texttt{start}) comprobando que el \texttt{PVC} conserva intactos los datos y el servicio se recupera.
+    \item \textbf{Parada y limpieza (\texttt{E2-T5}):} \texttt{stop} y \texttt{undefine} eliminando el \textit{namespace} sin residuos.
+\end{enumerate}
+
+\paragraph{Puente hacia el Escenario 3:}
+Explicad qué sigue abierto tras \texttt{E2}: todavía no hay límites duros de CPU/RAM ni cuotas de \textit{namespace}, cualquier Pod del clúster puede conectarse libremente a PostgreSQL (\texttt{5432}) y se opera «a ciegas» sin métricas ni gráficas en tiempo real.
+
+\paragraph{Mejoras opcionales incorporadas en \texttt{E2} (si aplica):}
+Documentad aquí cualquier mejora añadida (empaquetado como \textbf{Helm Chart} propio con \texttt{upgrade}/\texttt{rollback}, autoescalado \texttt{HPA} + \texttt{PodDisruptionBudget}, almacenamiento compartido \texttt{MinIO}/\texttt{RWX} para medios o despliegue real en GKE).
+
+\subsection[Escenario 3: Límites, aislamiento BD y observabilidad (\texttt{E3\_K8s\_Resilience})]{Escenario 3: Límites de recursos, aislamiento de PostgreSQL y observabilidad (\texttt{E3\_K8s\_Resilience})}
+
+\paragraph{¿Qué problema resolvemos aquí y por qué importa?}
+Sin cambiar de aplicación ni entrar en microservicios, esta etapa endurece directamente vuestro despliegue \textbf{Wagtail + PostgreSQL} de \texttt{E2} en \texttt{cdps-g<NUM>-core} para producción real: acotamos CPU y memoria para evitar el problema del «vecino ruidoso», cerramos el acceso de red a PostgreSQL (\textit{Zero-Trust}) y desplegamos \textbf{Prometheus + Grafana} para ver en directo tráfico, salud de BD y consumo de recursos ante carga y fallos.
+
+\paragraph{Qué debéis explicar de vuestra solución:}
+\begin{itemize}
+    \item \textbf{Límites de recursos y cuotas (\textit{cgroups}):} cómo aplicasteis \texttt{resources.requests/limits} de \texttt{team\_GXX\_params.yaml} en Wagtail y PostgreSQL más \texttt{LimitRange} y \texttt{ResourceQuota} en \texttt{cdps-g<NUM>-core}, automatizados con \texttt{auto-e3.py} y \texttt{lib\_e3.py}.
+    \item \textbf{Aislamiento de PostgreSQL (\texttt{NetworkPolicy}):} política \texttt{default-deny-postgres-ingress} más \texttt{allow-wagtail-to-postgres} permitiendo TCP \texttt{5432} únicamente desde Pods \texttt{app: wagtail} en \texttt{cdps-g<NUM>-core} (indicando la versión de \texttt{Kind}/CNI utilizada).
+    \item \textbf{Observabilidad con Prometheus y Grafana:} recolección del \emph{endpoint} \texttt{/metrics} de Wagtail (\texttt{cdps\_db\_up}, \texttt{cdps\_db\_latency\_ms}, \texttt{cdps\_http\_requests\_total}) cada \texttt{prometheus\_scrape\_interval} y diseño del panel de Grafana con métricas de servicio y de recursos.
+\end{itemize}
+
+\paragraph{Pruebas ejecutadas y capturas a comentar (\texttt{captures/e3/}, 4 capturas):}
+\begin{enumerate}
+    \item \textbf{Cuotas y límites (\texttt{E3-T1}):} \texttt{kubectl describe resourcequota,limitrange} y verificación de \texttt{resources.limits} aplicados en Wagtail y PostgreSQL.
+    \item \textbf{Aislamiento \textit{Zero-Trust} de PostgreSQL (\texttt{E3-T2}):} acceso permitido desde Wagtail (\texttt{200}) y \textbf{bloqueado} hacia \texttt{postgres:5432} desde un Pod sin etiqueta \texttt{app: wagtail} y desde \texttt{default}.
+    \item \textbf{Prueba de caos asignada en el Eje B y recuperación (\texttt{E3-T3}):} ejecutar vuestro vector (\texttt{resource\_saturation}, \texttt{db\_network\_isolation} o \texttt{load\_and\_pod\_eviction}), verificando contención y recuperación automática \textbf{sin reiniciar ningún Pod}.
+    \item \textbf{Observabilidad en vivo (\texttt{E3-T4}):} capturas de paneles de Grafana, salida de \texttt{/metrics} y consultas PromQL donde se vea claramente el instante del fallo y la recuperación.
+\end{enumerate}
+
+\paragraph{Mejoras opcionales incorporadas en \texttt{E3} (si aplica):}
+Describid aquí cualquier ampliación realizada (autoescalado \texttt{HPA} con \texttt{metrics-server}, reglas de alerta en Prometheus/\texttt{Alertmanager}, \texttt{postgres\_exporter} o \texttt{PodDisruptionBudget}).
+
+\subsection[Escenario 4 (Opcional): Asistente LLM para Wagtail (\texttt{E4\_K8s\_LLM\_Optional})]{Escenario 4 (Opcional): Asistente editorial con LLM autohospedado para Wagtail (\texttt{E4\_K8s\_LLM\_Optional})}
+
+\paragraph{¿Qué problema resolvemos aquí y por qué importa?}
+\emph{(Si vuestro equipo no aborda esta ampliación opcional, indicadlo en una única frase aquí y continuad en la Sección~\ref{sec:ia}).} Para los equipos que hayan completado \texttt{E1--E3} y quieran ir un paso más allá, esta fase culmina la evolución del portal \textbf{Wagtail} incorporándole un \textbf{asistente editorial de IA autohospedado} dentro del mismo clúster Kubernetes (capaz de resumir o proponer titulares para páginas del CMS sin enviar datos a APIs externas), aplicando contención estricta de memoria para que su consumo nunca tumbe el nodo donde corren Wagtail y PostgreSQL ni bloquee al usuario.
+
+\paragraph{Qué debéis explicar y demostrar (\texttt{captures/e4/}, 2 capturas):}
+\begin{itemize}
+    \item \textbf{Motor y configuración:} modelo compacto elegido y motor desplegado (\texttt{Ollama}, \texttt{llama.cpp} server o \texttt{vLLM}) exponiendo \texttt{/v1/chat/completions}, protegido por \texttt{NetworkPolicy} y acotado con los \texttt{resources.limits} de vuestra ficha.
+    \item \textbf{Gateway editorial conectado a Wagtail:} consumidor en \emph{streaming} bajo vuestro prefijo (\texttt{/llm-gxx}, incluyendo \texttt{/llm-gxx/summarize} conectado vía \texttt{WAGTAIL\_URL}) y cabecera \texttt{X-CDPS-LLM-Team}, con \emph{timeout} estricto $T_{\max}$ que devuelve \texttt{Timeout\_Graceful} ante cola o saturación sin bloquear el portal.
+    \item \textbf{Capturas comentadas:} (1) resumen/inferencia normal y prueba de bloqueo por \texttt{NetworkPolicy}; (2) carga adversarial de artículo largo junto a \texttt{kubectl top pod} / Grafana, \texttt{kubectl get nodes} y \texttt{/cdps-status} de Wagtail demostrando contención del \emph{cgroup}, CMS sano y nodo en estado \texttt{Ready}.
+    \item \textbf{Mejoras opcionales adicionales (si aplica):} botón directo dentro de la interfaz HTML de Wagtail contra \texttt{/llm-gxx/summarize} o comparativa de TTFT y \textit{tokens/s} entre dos cuantizaciones en Grafana.
+\end{itemize}
+
+\section{Auditoría del uso de IA (\texttt{PROMPT\_JOURNAL.md})}
+\label{sec:ia}
+\begin{itemize}
+    \item \textbf{Prompt como especificación:} cómo se trasladaron los invariantes y restricciones de \texttt{spec.md} a los prompts.
+    \item \textbf{Alucinaciones y errores interceptados:} casos reales donde el modelo propuso APIs obsoletas, permisos inseguros o manifiestos incorrectos, y cómo se corrigieron.
+    \item \textbf{Métricas del diario:} revisiones de \texttt{spec.md}, iteraciones totales de prompt y fallos de despliegue detectados.
+\end{itemize}
+
+\section{Análisis de resultados, telemetría y esfuerzo}
+\label{sec:resultados}
+\begin{itemize}
+    \item Resumen de \texttt{telemetry/self\_report.yaml} comparando horas dedicadas, fallos de construcción y pruebas de caos superadas en \texttt{E1}, \texttt{E2} y \texttt{E3}.
+    \item Interpretación de gráficas/métricas (Prometheus, Grafana, OpenTelemetry o logs de \texttt{harness.test}).
+    \item Cuellos de botella detectados y mejoras propuestas.
+\end{itemize}
+
+\section{Conclusiones, historial de GitHub y aprendizajes individuales}
+\label{sec:conclusiones}
+\begin{itemize}
+    \item \textbf{Evidencia del historial en GitHub:} enlace al repositorio, captura del gráfico de \emph{commits} y contribuciones por integrante (\texttt{captures/github\_history.png} / \texttt{git log --graph --stat}) verificando el \emph{commit} de diseño previo (Paso 0) anterior al código y los \emph{tags} de cierre de cada fase.
+    \item \textbf{Balance del equipo:} valoración sobre la metodología PRAXIS frente al desarrollo ad hoc asistido por IA (\textit{vibe-coding}).
+    \item \textbf{Reflexión breve individual de cada integrante (máximo 3 personas):} decisiones comprendidas en profundidad y preparación de la traza en papel y la defensa oral.
+\end{itemize}
+
+\appendix
+\section{Índice de ficheros y entregables del repositorio}
+\label{app:entregables}
+Listado verificable del paquete entregado: \texttt{spec.md}, \texttt{decisions.adr}, \texttt{docs/PROMPT\_JOURNAL.md}, \texttt{src/} (\texttt{Dockerfile}, \texttt{auto-k8s.py}, \texttt{lib\_k8s.py}, \texttt{auto-e3.py}, \texttt{lib\_e3.py}, manifiestos YAML), \texttt{harness.test}, \texttt{telemetry/self\_report.yaml} y directorio de capturas.
+
+\end{document}

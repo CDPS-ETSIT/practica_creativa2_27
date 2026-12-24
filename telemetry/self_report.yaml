@@ -1,0 +1,52 @@
+team_id: GXX
+team_hash: "0000"
+axis_a_e2_ingress: Envoy-Gateway # Traefik | HAProxy | Envoy-Gateway
+axis_b_e3_primary_chaos: network_latency # network_latency | network_policy_isolation | resource_saturation
+optional_e4_completed: false
+phases:
+  - phase: E1_Containers
+    stack_target: Docker_Compose_Wagtail_PostgreSQL
+    spec_revisions: 0
+    prompt_iterations: 0
+    build_failures: 0
+    tests_total: 6
+    tests_passed: 0
+    chaos_faults_injected: 2
+    chaos_faults_survived: 0
+    hours_reported: 0.0
+  - phase: E2_K8s_Core
+    stack_target: Kind_K8s_Wagtail_PostgreSQL
+    spec_revisions: 0
+    prompt_iterations: 0
+    build_failures: 0
+    tests_total: 5
+    tests_passed: 0
+    chaos_faults_injected: 2
+    chaos_faults_survived: 0
+    hours_reported: 0.0
+  - phase: E3_K8s_Resilience
+    stack_target: Kind_K8s_Limits_NetPol_Prometheus_Grafana
+    spec_revisions: 0
+    prompt_iterations: 0
+    build_failures: 0
+    tests_total: 4
+    tests_passed: 0
+    chaos_faults_injected: 2
+    chaos_faults_survived: 0
+    hours_reported: 0.0
+  - phase: E4_K8s_LLM_Optional
+    stack_target: Kind_Ollama_Optional
+    completed: false
+    spec_revisions: 0
+    prompt_iterations: 0
+    build_failures: 0
+    tests_total: 2
+    tests_passed: 0
+    chaos_faults_injected: 0
+    chaos_faults_survived: 0
+    hours_reported: 0.0
+evidence_files:
+  - telemetry/chaos_E1_TIMESTAMP.log
+  - telemetry/chaos_E2_TIMESTAMP.log
+  - telemetry/chaos_E3_TIMESTAMP.log
+  - telemetry/prometheus_queries.txt
