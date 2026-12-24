@@ -27,6 +27,12 @@ git clone https://github.com/CDPS-ETSIT/practica_creativa2_27.git cdps-praxis-te
 
 *(También podéis pulsar **«Use this template»** en GitHub para crear directamente vuestro repositorio de equipo `cdps-praxis-team-GXX`.)*
 
+### ¿Por qué Wagtail como aplicación base?
+
+Se ha elegido **Wagtail** (el CMS *open source* líder en **Python/Django**) frente a un ejemplo artificial por su doble valor:
+- **Relevancia y uso real en la industria:** utilizado en producción en portales críticos de alto tráfico como **Google** (`blog.google`), **NASA (JPL)**, el **NHS** británico (>45 millones de visitas/mes) y la **Fundación Mozilla** (`wagtail.org`).
+- **Relevancia técnica para CDPS:** al ser una aplicación real en Python con PostgreSQL 16, estáticos (`WhiteNoise`), servidor WSGI (`Gunicorn`) y migraciones de esquema, permite trabajar separación *stateless/stateful*, `Job` de migraciones, `initContainer`, sondas `readiness`/`liveness`, `preStop`, observabilidad en `/metrics` y (en `E4`) un asistente editorial LLM sin dispersarse en varios lenguajes.
+
 ### Reglas de trabajo, GitHub, ficha de equipo y uso de IA
 
 - **Uso obligatorio de GitHub desde el día 1:** todo el proyecto se desarrolla en un repositorio compartido (`cdps-praxis-team-GXX`) con *commits* individuales de cada integrante desde su cuenta personal y *tags* de cierre por bloque (`v1.0-e1`, `v2.0-e2`, `v3.0-e3`, y `v4.0-e4` si aplica). En la entrega y en la defensa oral se revisará el historial completo (*Commits* e *Insights → Contributors*).
